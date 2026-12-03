@@ -151,12 +151,12 @@ namespace LaserCAM.SolidWorks
         {
             if (!string.IsNullOrEmpty(_token)) return;
             if (string.IsNullOrEmpty(_key) || _pid == "0" || string.IsNullOrEmpty(_pid))
-                throw new Exception("Fill in LC_PID and LC_KEY in the LaserCAM settings.");
+                throw new Exception("Fill in LC_PID and LC_KEY in the RouteFab settings.");
             int status;
             string resp = Http.Send("POST", _api + "/session", "{\"pid\":" + _pid + ",\"key\":" + Json.Write(_key) + "}", null, out status, 30000);
-            if (status != 200) throw new Exception("LaserCAM session failed (" + status + "): check LC_PID / LC_KEY and the plan.");
+            if (status != 200) throw new Exception("RouteFab session failed (" + status + "): check LC_PID / LC_KEY and the plan.");
             _token = Json.Str(Json.Obj(Json.Read(resp)), "token");
-            if (string.IsNullOrEmpty(_token)) throw new Exception("LaserCAM session: no token.");
+            if (string.IsNullOrEmpty(_token)) throw new Exception("RouteFab session: no token.");
         }
 
         Dictionary<string, string> Auth() { return new Dictionary<string, string> { { "Authorization", "Bearer " + _token } }; }
@@ -173,9 +173,9 @@ namespace LaserCAM.SolidWorks
             {
                 var d = Json.Obj(Json.Read(resp));
                 string e = d != null ? Json.Str(d, "error") : "";
-                throw new Exception(e.StartsWith("plan") ? "Your LaserCAM plan does not include this: " + e.Substring(5).Trim() + " (laser.ucase.eu)" : "LaserCAM " + path + " error 403: " + e);
+                throw new Exception(e.StartsWith("plan") ? "Your RouteFab plan does not include this: " + e.Substring(5).Trim() + " (laser.ucase.eu)" : "RouteFab " + path + " error 403: " + e);
             }
-            if (status != 200) throw new Exception("LaserCAM " + path + " error " + status + ": " + (resp.Length > 300 ? resp.Substring(0, 300) : resp));
+            if (status != 200) throw new Exception("RouteFab " + path + " error " + status + ": " + (resp.Length > 300 ? resp.Substring(0, 300) : resp));
             return Json.Obj(Json.Read(resp)) ?? new Dictionary<string, object>();
         }
 
@@ -186,7 +186,7 @@ namespace LaserCAM.SolidWorks
             int status;
             string resp = Http.Send("GET", _api + "/job/" + Uri.EscapeDataString(jobId) + "/result", null, Auth(), out status, 30000);
             if (status == 204) return null;
-            if (status != 200) throw new Exception("LaserCAM result error " + status + ": " + (resp.Length > 300 ? resp.Substring(0, 300) : resp));
+            if (status != 200) throw new Exception("RouteFab result error " + status + ": " + (resp.Length > 300 ? resp.Substring(0, 300) : resp));
             return Json.Obj(Json.Read(resp));
         }
     }

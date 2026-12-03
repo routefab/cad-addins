@@ -1,4 +1,4 @@
-// "Send to LaserCAM" flow - a one-to-one port of the ExportToOdoo.bas macro Main().
+// "Send to RouteFab" flow - a one-to-one port of the ExportToOdoo.bas macro Main().
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -69,8 +69,8 @@ namespace LaserCAM.SolidWorks
         void Err(string text) { MessageBox.Show(Owner, text, AddIn.Title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
 
         /// <summary>
-        /// Owner 2026-11-23: "the program must not change it by itself, it must only say that the number is not the
-        /// right one". Until then picking an Odoo product with another reference silently overwrote the file's Number
+        /// The add-in must not change the number by itself - it only says that the number is not the right one.
+        /// Earlier, picking an Odoo product with another reference silently overwrote the file's Number
         /// property. Now the property is left alone: the user is told both values and decides in SolidWorks.
         /// <paramref name="used"/> is the number the sending started with (the property, or the file name when it is empty).
         /// </summary>
@@ -79,7 +79,7 @@ namespace LaserCAM.SolidWorks
             if (_s.NumberFrom != Settings.FromProperty)
             {
                 // The Odoo number is the file name (or the title): a product code that is that name plus a stage ending
-                // (17511-...-P-BEND for 17511-...-P) is the same product - nothing to tell.
+                // (1234-...-P-BEND for 1234-...-P) is the same product - nothing to tell.
                 if (picked.StartsWith(used, StringComparison.OrdinalIgnoreCase)) return;
                 Log.Write("number differs: " + NameNumberWord + " = " + used + ", chosen Odoo product = " + picked + " - nothing is changed");
                 Info("The SolidWorks " + NameNumberWord + " is \"" + used + "\", but the chosen Odoo product has the reference \"" + picked + "\".\n\n"
@@ -109,7 +109,7 @@ namespace LaserCAM.SolidWorks
             // An assembly: everything goes in one step (data + a flat pattern of every sheet metal part) - see AssemblySend.cs.
             if (model.GetType() == (int)swDocumentTypes_e.swDocASSEMBLY) { RunAssembly(model); return; }
             if (model.GetType() != (int)swDocumentTypes_e.swDocPART) { Ask("The active document is not a part or an assembly.", MessageBoxButtons.OK, MessageBoxIcon.Exclamation); return; }
-            // A single part goes the same way as an assembly (owner 2026-11-20: "one path" - the part must get its coating,
+            // A single part goes the same way as an assembly (one path - the part must get its coating,
             // bending, STEP and data file like an assembly does). Only the silent quote without the browser (OPEN_APP off)
             // still uses the older single-part steps below.
             if (_s.OPEN_APP) { RunAssembly(model); return; }
@@ -117,27 +117,27 @@ namespace LaserCAM.SolidWorks
             _useOdoo = !(string.IsNullOrEmpty((_s.ODOO_URL ?? "").Trim()) && string.IsNullOrEmpty((_s.ODOO_API_KEY ?? "").Trim()));
             if (!_useOdoo && !LcKeySet)
             {
-                Ask("LaserCAM is not set up yet. Fill in the LaserCAM settings one of two ways:\n\n"
-                    + "1. LaserCAM only (no Odoo): LC_PID and LC_KEY - your LaserCAM key from laser.ucase.eu (Basic plan). The flat pattern opens in LaserCAM for nesting.\n\n"
-                    + "2. With Odoo: ODOO_URL and ODOO_API_KEY (in Odoo: My profile > Account security > New API key). Add LC_PID and LC_KEY too if you want nesting, weight and time in LaserCAM.\n\n"
-                    + "The settings window opens now; after saving, click Send to LaserCAM again.", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Ask("RouteFab is not set up yet. Fill in the RouteFab settings one of two ways:\n\n"
+                    + "1. RouteFab only (no Odoo): LC_PID and LC_KEY - your RouteFab key from laser.ucase.eu (Basic plan). The flat pattern opens in RouteFab for nesting.\n\n"
+                    + "2. With Odoo: ODOO_URL and ODOO_API_KEY (in Odoo: My profile > Account security > New API key). Add LC_PID and LC_KEY too if you want nesting, weight and time in RouteFab.\n\n"
+                    + "The settings window opens now; after saving, click Send to RouteFab again.", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 using (var f = new SettingsForm(_s)) { if (Attention.ShowDialogInFront(f, MainWindow()) == DialogResult.OK) f.Result.Save(); }
                 return;
             }
             if (_useOdoo &&(string.IsNullOrEmpty((_s.ODOO_URL ?? "").Trim()) || string.IsNullOrEmpty((_s.ODOO_API_KEY ?? "").Trim())))
             {
                 // first run without the Odoo address / key: explain what is needed and open Settings (no bare HTTP 401 later)
-                Ask("LaserCAM is not connected to Odoo yet - " + (string.IsNullOrEmpty((_s.ODOO_URL ?? "").Trim()) ? "the Odoo address (ODOO_URL)" : "the Odoo API key (ODOO_API_KEY)") + " is missing.\n\n"
-                    + "Fill in the LaserCAM settings:\n"
+                Ask("RouteFab is not connected to Odoo yet - " + (string.IsNullOrEmpty((_s.ODOO_URL ?? "").Trim()) ? "the Odoo address (ODOO_URL)" : "the Odoo API key (ODOO_API_KEY)") + " is missing.\n\n"
+                    + "Fill in the RouteFab settings:\n"
                     + "- ODOO_URL: your Odoo address, e.g. https://company.odoo.com\n"
                     + "- ODOO_API_KEY: in Odoo open My profile > Account security > New API key, copy it once and paste it here (keys are stored encrypted and cannot be viewed again)\n"
                     + "- ODOO_DB: only for on-premise Odoo with several databases\n\n"
-                    + "With both filled in you can still send to LaserCAM only - it is a choice in the Send dialog.\n\n"
-                    + "The settings window opens now; after saving, click Send to LaserCAM again.", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    + "With both filled in you can still send to RouteFab only - it is a choice in the Send dialog.\n\n"
+                    + "The settings window opens now; after saving, click Send to RouteFab again.", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 using (var f = new SettingsForm(_s)) { if (Attention.ShowDialogInFront(f, MainWindow()) == DialogResult.OK) f.Result.Save(); }
                 return;
             }
-            using (var prog = new ProgressForm("LaserCAM - sending " + CleanTitle(model.GetTitle())))
+            using (var prog = new ProgressForm("RouteFab - sending " + CleanTitle(model.GetTitle())))
             {
                 _prog = prog;
                 KeepAbove(prog);
@@ -152,7 +152,7 @@ namespace LaserCAM.SolidWorks
             ShapeReader.Reset();   // the part may have been edited since the last command
 
             string title = CleanTitle(model.GetTitle());
-            // The Odoo number: the file name, the title or the custom property (setting ODOO_NUMBER_FROM, owner 2026-11-23).
+            // The Odoo number: the file name, the title or the custom property (setting ODOO_NUMBER_FROM).
             // With the file name or the title there is nothing to ask for and nothing is written into the part.
             string number = _s.NumberFrom != Settings.FromProperty ? NameNumber(model) : CustomProp(model, _s.NUMBER_PROPERTY);
             if (number == "False" || number == "false") number = "";   // 1.0.6 wrote Odoo's empty code as "False"
@@ -198,7 +198,7 @@ namespace LaserCAM.SolidWorks
                     _tmpl = pick.TemplateId;
                     if (!string.IsNullOrEmpty(pick.Code) && pick.Code != number)
                     {
-                        // Owner 2026-11-23: the add-in never changes the Number property by itself - it only says that
+                        // The add-in never changes the Number property by itself - it only says that
                         // the number differs. This sending goes to the picked product; the file stays as it is.
                         TellNumberDiffers(model, number, pick.Code);
                         number = pick.Code;
@@ -221,13 +221,13 @@ namespace LaserCAM.SolidWorks
                 // Direct send: export the ticked files and attach them to the product. No nesting, no LaserCAM job.
                 string attachedDirect = UploadAttachments(model, number, prog, fDxf, fStep, fPdf, fCad);
                 prog.Step(100, "Done.");
-                Info("Odoo product " + (created ? "CREATED" : "updated") + ": " + number + "\n\nAttached: " + (attachedDirect == "" ? "nothing (no file could be exported)" : attachedDirect), "LaserCAM -> Odoo");
+                Info("Odoo product " + (created ? "CREATED" : "updated") + ": " + number + "\n\nAttached: " + (attachedDirect == "" ? "nothing (no file could be exported)" : attachedDirect), "RouteFab -> Odoo");
                 return;
             }
             if (!LcKeySet)
             {
                 prog.Hide();
-                MessageBox.Show(Owner, "Sending to LaserCAM (nesting, weight, time) needs your LaserCAM key: Settings -> LC_PID and LC_KEY (Basic plan, laser.ucase.eu). Sending files straight to the Odoo product works without it.", AddIn.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(Owner, "Sending to RouteFab (nesting, weight, time) needs your RouteFab key: Settings -> LC_PID and LC_KEY (Basic plan, laser.ucase.eu). Sending files straight to the Odoo product works without it.", AddIn.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string sheetSource = "";
@@ -268,7 +268,7 @@ namespace LaserCAM.SolidWorks
                     var partDoc = model as IPartDoc;   // material + flat pattern export live on IPartDoc
                     material = partDoc != null ? (partDoc.GetMaterialPropertyName2("", out db) ?? "") : "";
                 }
-                if (material == "") material = Prompt("The part has no material. Enter the material name from the LaserCAM database:", "Carbon steel");
+                if (material == "") material = Prompt("The part has no material. Enter the material name from the RouteFab database:", "Carbon steel");
                 sheetSource = "SolidWorks";
             }
             string gas = CustomProp(model, "LC_Gas");
@@ -324,19 +324,19 @@ namespace LaserCAM.SolidWorks
                     }
                 }
                 catch { /* the job goes without the drawing */ }
-                prog.Step(55, "Creating the LaserCAM job (uploading the DXF)...");
+                prog.Step(55, "Creating the RouteFab job (uploading the DXF)...");
                 resp = _lc.Post("/job", body);
                 string jobId = Json.Str(resp, "id"), jobUrl = Json.Str(resp, "url");
-                if (jobId == "" || jobUrl == "") { Err("LaserCAM did not return a job id."); return; }
-                prog.Step(65, "Opening LaserCAM in the browser...");
+                if (jobId == "" || jobUrl == "") { Err("RouteFab did not return a job id."); return; }
+                prog.Step(65, "Opening RouteFab in the browser...");
                 Process.Start(AppUrlOf(jobUrl, jobId));
                 prog.Step(100, "Done.");
                 if (!_s.WAIT_FOR_RESULT)
                 {
-                    Info("LaserCAM opened in the browser with " + number + " (" + material + ", " + Json.NumStr(thick) + " mm, sheet " + Json.NumStr(shW) + " x " + Json.NumStr(shH) + ").\n\n" +
+                    Info("RouteFab opened in the browser with " + number + " (" + material + ", " + Json.NumStr(thick) + " mm, sheet " + Json.NumStr(shW) + " x " + Json.NumStr(shH) + ").\n\n" +
                          (!_useOdoo ? "Nest it there, then download the cutting file (DXF) or the PDF report."
                           : _s.SEND_ODOO_FROM_APP ? "Nest it there and click \"Save to Odoo\" - weight, DXF, BOM sheet quantity and laser time go straight to Odoo."
-                                               : "Nest it there and click \"Send result to SolidWorks\", then run Send to LaserCAM again with WAIT_FOR_RESULT on to copy the numbers into the part."));
+                                               : "Nest it there and click \"Send result to SolidWorks\", then run Send to RouteFab again with WAIT_FOR_RESULT on to copy the numbers into the part."));
                     return;
                 }
                 var t0 = DateTime.Now;
@@ -346,12 +346,12 @@ namespace LaserCAM.SolidWorks
                     Application.DoEvents();
                     resp = _lc.GetResult(jobId);
                     if (resp != null) break;
-                    if ((DateTime.Now - t0).TotalMinutes > _s.APP_WAIT_MIN) { Ask("No result from LaserCAM after " + _s.APP_WAIT_MIN + " minutes. Run Send to LaserCAM again when the nesting is done.", MessageBoxButtons.OK, MessageBoxIcon.Exclamation); return; }
+                    if ((DateTime.Now - t0).TotalMinutes > _s.APP_WAIT_MIN) { Ask("No result from RouteFab after " + _s.APP_WAIT_MIN + " minutes. Run Send to RouteFab again when the nesting is done.", MessageBoxButtons.OK, MessageBoxIcon.Exclamation); return; }
                 }
             }
             else
             {
-                prog.Step(55, "Computing the quote on the LaserCAM server...");
+                prog.Step(55, "Computing the quote on the RouteFab server...");
                 resp = _lc.Post("/quote", body);
             }
 
@@ -361,7 +361,7 @@ namespace LaserCAM.SolidWorks
             double netKg = Json.Num(p0, "netKgPerPart"), usedKg = Json.Num(p0, "usedKgPerPart"), secs = Json.Num(p0, "secPerPart"), price = Json.Num(p0, "pricePerPart");
             double perSheet = Json.Num(p0, "partsPerSheet");
             string algo = Json.Str(p0, "algo");
-            if (_s.OPEN_APP) { perSheet = Json.Num(resp, "sheets"); algo = "sheets used in LaserCAM"; }
+            if (_s.OPEN_APP) { perSheet = Json.Num(resp, "sheets"); algo = "sheets used in RouteFab"; }
             string warn = string.Join("; ", Array.ConvertAll(Json.Arr(resp.ContainsKey("warnings") ? resp["warnings"] : null), w => Convert.ToString(w)));
 
             // 3. Odoo: write results (skipped when LaserCAM already saved to Odoo itself)
@@ -392,7 +392,7 @@ namespace LaserCAM.SolidWorks
             SetCustomProp(model, "LC_CutSec", Json.NumStr(secs));
             SetCustomProp(model, "LC_Price", Json.NumStr(price));
 
-            Info((!_useOdoo ? "LaserCAM quote" : "Odoo product " + (created ? "CREATED" : "updated") + (odooByApp ? " (by LaserCAM)" : "")) + ": " + number + "\n\n" +
+            Info((!_useOdoo ? "RouteFab quote" : "Odoo product " + (created ? "CREATED" : "updated") + (odooByApp ? " (by RouteFab)" : "")) + ": " + number + "\n\n" +
                  "Thickness " + Json.NumStr(thick) + " mm, " + material + ", " + gas + "  [" + sheetSource + "]\n" +
                  "Sheet " + Json.NumStr(shW) + " x " + Json.NumStr(shH) + " mm\n" +
                  "Net weight: " + Json.NumStr(netKg) + " kg\n" +
@@ -401,7 +401,7 @@ namespace LaserCAM.SolidWorks
                  "Price: " + Json.NumStr(price) + " EUR\n" +
                  "Parts per sheet: " + Json.NumStr(perSheet) + " (" + algo + ")" +
                  (warnTail != "" ? "\n" + warnTail : "") +
-                 (warn != "" ? "\n\nWarning: " + warn : ""), _useOdoo ? "LaserCAM -> Odoo" : "LaserCAM");
+                 (warn != "" ? "\n\nWarning: " + warn : ""), _useOdoo ? "RouteFab -> Odoo" : "RouteFab");
         }
 
         // ---------------- attachments: part file, STEP, drawing PDF -> Odoo product ----------------
@@ -487,7 +487,7 @@ namespace LaserCAM.SolidWorks
             // ExportToDWG2: Action 1 = sheet metal flat pattern; SheetMetalOptions bit 1 = geometry (4 = bend lines).
             // Alignment: 12 doubles (origin + X/Y/Z axes); Views: empty.
             // A plain plate (no sheet metal feature, thickness from the custom property): there is no flat pattern, its
-            // outline is the largest flat face (owner 2026-11-23: such parts went to Odoo without DXF and STEP).
+            // outline is the largest flat face (otherwise such parts would go to Odoo without DXF and STEP).
             // A body that is seen not to be flat (the person chose "sheet part" for a part bent without the sheet metal
             // feature): its largest face is one flange, not its outline - no DXF is made; its STEP still goes.
             if (SheetMetalThickness(model) <= 0) return !ShapeReader.Of(model).NotFlat && ExportPlateDxf(model, path);
@@ -565,11 +565,11 @@ namespace LaserCAM.SolidWorks
 
         /// <summary>
         /// Thickness of a sheet part in mm; 0 = not a sheet part. From the sheet metal feature when there is one. A part
-        /// without it is measured (ShapeClassifier.cs, owner 2026-11-23): only a flat plate of one thickness is cut from
+        /// without it is measured (ShapeClassifier.cs): only a flat plate of one thickness is cut from
         /// sheet - a milled or turned part or a tube is not, whatever its "Thickness" property says. A standard
         /// (Toolbox) part is never one, and neither is a plate with no material and no "Thickness" property (a bought
         /// pad or shim). When the shape cannot be told (several bodies, free-form, a block of one thickness), the person
-        /// chooses the type at the start of a send (owner 2026-11-24, AskPartTypes); "sheet part" chosen: the thickness
+        /// chooses the type at the start of a send (AskPartTypes); "sheet part" chosen: the thickness
         /// is the measured one when the body allowed it, else the "Thickness" property. Only where nobody was asked
         /// (the silent quote) the property decides as before.
         /// LaserCAM applies the same rules to the data file (assembly/fromSolidworks.ts).

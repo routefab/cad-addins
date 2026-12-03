@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RouteFab Vault</title>
+<style>
+:root{--paper:#f2f5f7;--sheet:#fff;--ink:#15273b;--line:#a9b8c6;--soft:#5c6f82;--link:#0a5e8c;--mine:#0b6b4a;--theirs:#a3271f;--warn:#8a5200;--pick:#dcebf5;--veil:rgba(21,39,59,.45)}
+@media (prefers-color-scheme:dark){:root{--paper:#0f2740;--sheet:#133251;--ink:#e6f0f8;--line:#4c6f92;--soft:#a6bed3;--link:#8fd0f5;--mine:#77e0b4;--theirs:#ffa197;--warn:#ffc978;--pick:#1d4a72;--veil:rgba(4,14,26,.6)}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);font:14px/1.4 Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--sheet);border:1px solid var(--ink);padding:6px 12px;border-radius:0}
+button:hover:not(:disabled){background:var(--pick)}
+button:disabled{cursor:default;color:var(--soft);border-color:var(--line)}
+button.main{background:var(--ink);color:var(--sheet)}
+button.main:hover:not(:disabled){background:var(--link);border-color:var(--link)}
+button.main:disabled{background:var(--line);color:var(--sheet)}
+button.quiet{border-color:transparent;background:none;padding:4px 6px;color:var(--link)}
+:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+input[type=text],input[type=search],select,textarea{background:var(--sheet);border:1px solid var(--line);padding:6px 9px;border-radius:0;min-width:0}
+label.tick{display:inline-flex;align-items:center;gap:6px;color:var(--soft)}
+
+.head{display:flex;align-items:baseline;gap:8px;padding:10px 12px 8px;border-bottom:2px solid var(--ink);background:var(--sheet)}
+.head h1{flex:1;margin:0;font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.head .who{color:var(--soft);white-space:nowrap}
+
+.doc{padding:9px 12px;border-bottom:1px solid var(--line);background:var(--sheet)}
+.doc .what{color:var(--soft)}
+.doc .name{font-weight:600;overflow-wrap:anywhere}
+.doc .line{display:flex;gap:8px;margin-top:7px;align-items:center;flex-wrap:wrap}
+.doc .line input[type=text]{flex:1 1 150px}
+.doc .line select{flex:0 1 170px}
+
+.find{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.find input{flex:1}
+
+.tree{flex:1 1 0;min-height:170px;overflow:auto;padding:6px 6px 10px}
+.tree ul{list-style:none;margin:0;padding:0}
+.tree ul ul{margin-left:11px;padding-left:9px;border-left:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:1px solid transparent;background:none;padding:4px 6px}
+.row:hover{background:var(--sheet)}
+.row.on{background:var(--pick);border-color:var(--ink)}
+.row .tw{flex:none;width:16px;height:16px;line-height:13px;text-align:center;border:1px solid var(--ink);font-size:13px}
+.row .tw.none{border-color:transparent}
+.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .qty,.row .count{flex:none;color:var(--soft)}
+.row.proj .nm{font-weight:600}
+.rev{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:12px;white-space:nowrap}
+.rev svg{width:11px;height:10px}
+.rev path{fill:none;stroke:currentColor;stroke-width:1.4}
+.own{flex:none;font-size:12px;padding:0 5px;border:1px solid currentColor;white-space:nowrap;max-width:92px;overflow:hidden;text-overflow:ellipsis}
+.own.mine{color:var(--mine)}
+.own.theirs{color:var(--theirs)}
+.copy{flex:none;font-size:12px;color:var(--soft)}
+.copy.modified,.copy.outdated{color:var(--warn)}
+.loose{margin:10px 6px 2px;color:var(--soft)}
+
+.sel{flex:none;border-top:2px solid var(--ink);background:var(--sheet);padding:9px 12px;max-height:36%;overflow:auto}
+.sel h2{margin:0 0 2px;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.sel .facts{color:var(--soft);margin-bottom:8px}
+.sel .about{margin:-4px 0 8px;overflow-wrap:anywhere}
+.sel .acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sel .files{margin-top:9px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.sel .files span{color:var(--soft)}
+.sel ol,.box ol{margin:8px 0 0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.sel ol li,.box ol li{padding:4px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:44px 1fr;gap:0 6px}
+.sel ol li small,.box ol li small{grid-column:2;color:var(--soft)}
+
+.say{flex:none;padding:7px 12px;border-top:1px solid var(--line);min-height:34px;max-height:6.2em;overflow:auto;overflow-wrap:anywhere}
+.say.bad{color:var(--theirs);border-top-color:var(--theirs)}
+.say.busy{color:var(--soft)}
+.empty{padding:26px 16px;color:var(--soft)}
+.empty p{margin:0 0 12px;color:var(--ink)}
+
+.menu{position:fixed;z-index:30;min-width:210px;max-width:92vw;background:var(--sheet);border:1px solid var(--ink);box-shadow:3px 3px 0 var(--line);padding:3px 0}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 12px}
+.menu button:disabled{color:var(--line)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:3px 0}
+
+.veil{position:fixed;inset:0;z-index:40;background:var(--veil);display:flex;align-items:flex-start;justify-content:center;padding:28px 10px;overflow:auto}
+.box{width:100%;max-width:520px;background:var(--sheet);border:2px solid var(--ink);padding:14px 14px 12px}
+.box h2{margin:0 0 8px;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.box h3{margin:14px 0 2px;font-size:14px;font-weight:600}
+.box p{margin:0 0 8px;overflow-wrap:anywhere}
+.box .soft{color:var(--soft)}
+.box dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0}
+.box dt{color:var(--soft)}
+.box dd{margin:0;overflow-wrap:anywhere}
+.box input[type=text],.box select,.box textarea{width:100%}
+.box textarea{min-height:74px;resize:vertical}
+.box .picks label{display:flex;gap:8px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line)}
+.box .picks small{color:var(--soft);display:block}
+.box .ends{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-top:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="head">
+  <h1 id="vaultName">Vault</h1>
+  <span class="who" id="who"></span>
+  <button class="quiet" id="refresh" title="Read the vault again">Refresh</button>
+  <button class="quiet" id="settings" title="Vault folder and working folder">Settings</button>
+</div>
+
+<div class="doc" id="doc" hidden>
+  <div class="name" id="docName" title="The document that is open in Fusion"></div>
+  <div class="what" id="docWhat"></div>
+</div>
+
+<div class="find" id="findBar" hidden>
+  <input type="search" id="find" placeholder="Find" title="By number, name, description, project or owner" aria-label="Find by number, name, description, project or owner">
+</div>
+
+<div class="tree" id="tree" role="tree" aria-label="What the vault holds"></div>
+
+<div class="sel" id="sel" hidden>
+  <div class="facts" id="selFacts"></div>
+  <div class="acts" id="docActs">
+    <button class="main" id="open" title="Open it in Fusion, saved there under its name">Open</button>
+    <button id="take">Take ownership</button>
+    <button id="release">Release ownership</button>
+    <button id="checkin">Check in</button>
+    <button id="info" title="Everything about the document: revisions, files, where it is used, notes">Information</button>
+    <button id="more" aria-haspopup="menu" title="Everything that can be done with it (the same as a right click)">More</button>
+  </div>
+  <div class="files" id="selFiles"></div>
+</div>
+
+<div class="say" id="say" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+  // picked: the key of a document, or null; project: the path of a picked project ('' = documents outside every project), or null
+  var state = { data: null, picked: '', project: null, open: {}, find: '', busy: false };
+  var KIND = { assembly: 'assembly', sheet: 'sheet part', profile: 'profile', purchased: 'purchased', machined: 'machined', other: 'part' };
+  var FILE = { step: 'STEP model', dxf: 'Flat pattern', pdf: 'Drawing', cad: 'SolidWorks file', f3d: 'Fusion archive', drw: 'SolidWorks drawing' };
+  var FILE_SHORT = { step: 'STEP', dxf: 'DXF', pdf: 'PDF', cad: 'SolidWorks', f3d: 'Fusion', drw: 'SW drawing' };
+  var OUTSIDE = 'Outside every project';
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function when(iso) { var d = new Date(iso); if (isNaN(d)) return String(iso || '').slice(0, 16).replace('T', ' '); function p(n) { return (n < 10 ? '0' : '') + n; } return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+
+  // ---- talking to the add-in ----
+  function ready() {
+    return new Promise(function (ok, no) {
+      var tries = 0;
+      (function wait() {
+        if (window.adsk && typeof window.adsk.fusionSendData === 'function') return ok();
+        if (++tries > 60) return no(new Error('This panel works inside Fusion: RouteFab add-in, button "Vault".'));
+        setTimeout(wait, 100);
+      })();
+    });
+  }
+  function ask(action, data) {
+    return ready().then(function () { return window.adsk.fusionSendData(action, JSON.stringify(data || {})); })
+      .then(function (text) { try { return JSON.parse(text || '{}'); } catch (e) { return { ok: false, error: 'The add-in gave no answer.' }; } });
+  }
+  window.fusionJavaScriptHandler = { handle: function (action) { if (action === 'refresh') run('list', null, null); return 'OK'; } };
+
+  function say(text, cls) { var s = $('say'); s.textContent = text || ''; s.className = 'say' + (cls ? ' ' + cls : ''); }
+
+  // working: the line shown while the add-in works; null = a quiet refresh that leaves the last message in place
+  function run(action, data, working) {
+    if (state.busy) return;
+    state.busy = true;
+    var quiet = working === null;
+    var kept = { text: $('say').textContent, cls: $('say').className };
+    say(quiet ? kept.text : (working || 'Working...'), 'busy');
+    paintButtons();
+    ask(action, data).then(function (res) {
+      state.busy = false;
+      if (res.items) state.data = res;
+      else if (res.needSettings) state.data = { needSettings: true, error: res.error };
+      paint();
+      if (res.ok === false) say(res.error || 'That did not work.', 'bad');
+      else if (quiet) { $('say').textContent = kept.text; $('say').className = kept.cls; }
+      else say(res.message || '');
+      if (res.ok !== false && res.ask) { say('', ''); question(res.ask); return; }      // nothing was done yet: the person decides first
+      if (res.ok !== false && res.info) showInfo(res.info);
+    }, function (e) {
+      state.busy = false;
+      paint();
+      say(e && e.message ? e.message : String(e), 'bad');
+    });
+  }
+
+  // ---- windows of its own: a question, a form, the information of a document ----
+  var veil = null, back = null;
+  function closeBox() { if (veil) { veil.remove(); veil = null; if (back && back.focus) back.focus(); back = null; } }
+  // build(box) fills the body; ends: [{ text, main, act }] - act returns false to keep the window open
+  function box(title, build, ends) {
+    closeBox(); closeMenu();
+    back = document.activeElement;
+    veil = el('div', 'veil');
+    var b = el('div', 'box'); b.setAttribute('role', 'dialog'); b.setAttribute('aria-modal', 'true'); b.setAttribute('aria-label', title);
+    b.appendChild(el('h2', '', title));
+    build(b);
+    var row = el('div', 'ends');
+    ends.forEach(function (x) {
+      var btn = el('button', x.main ? 'main' : '', x.text); btn.type = 'button';
+      if (x.id) btn.id = x.id;
+      btn.addEventListener('click', function () { if (!x.act || x.act() !== false) closeBox(); });
+      row.appendChild(btn);
+    });
+    b.appendChild(row);
+    veil.appendChild(b);
+    veil.addEventListener('mousedown', function (e) { if (e.target === veil) closeBox(); });
+    document.body.appendChild(veil);
+    var first = b.querySelector('input,select,textarea') || b.querySelector('button.main') || b.querySelector('button');
+    if (first) first.focus();
+  }
+  function field(parent, labelText, node) { var l = el('label', '', labelText); l.style.display = 'block'; l.style.color = 'var(--soft)'; l.appendChild(node); parent.appendChild(l); return node; }
+  function fact(dl, name, value) { if (value === '' || value == null) return; dl.appendChild(el('dt', '', name)); dl.appendChild(el('dd', '', value)); }
+
+  function question(q) {
+    if (q.kind === 'newer') {
+      // "open" found a file in the working folder that is newer than the vault's
+      var f = q.files[0];
+      box('The vault is older than the working folder', function (b) {
+        b.appendChild(el('p', '', f.file + ' in the working folder is newer than the file of the vault.'));
+        var dl = el('dl');
+        fact(dl, 'Working folder', when(f.workAt));
+        fact(dl, 'Vault', f.label + ', ' + when(f.vaultAt));
+        fact(dl, 'What it is', f.mine ? 'your unfinished work' : f.known ? 'changed without ownership' : 'was here, not from the vault');
+        b.appendChild(dl);
+      }, [
+        { text: 'Cancel', id: 'askCancel' },
+        { text: "Replace it with the vault's file", id: 'askReplace', act: function () { again(q, { replace: [f.file] }); } },
+        { text: 'Open the file of the working folder', id: 'askKeep', main: true, act: function () { again(q, { keep: [f.file] }); } }
+      ]);
+    } else if (q.kind === 'take') {
+      // a check-in found flat patterns or drawings in the working folder that are newer than the vault's
+      var picks;
+      box('Newer DXF / PDF in the working folder', function (b) {
+        b.appendChild(el('p', '', "These files of the working folder are newer than the vault's. Tick a file to check it in with the model; a file left unticked is not taken."));
+        picks = el('div', 'picks');
+        q.files.forEach(function (f) {
+          var l = el('label'); var c = el('input'); c.type = 'checkbox'; c.value = f.file; l.appendChild(c);
+          var t = el('span', '', f.file); t.appendChild(el('small', '', 'working folder ' + when(f.workAt) + ' - vault ' + f.label + ', ' + when(f.vaultAt)));
+          l.appendChild(t); picks.appendChild(l);
+        });
+        b.appendChild(picks);
+      }, [
+        { text: 'Cancel', id: 'askCancel' },
+        { text: 'Check in', id: 'askOk', main: true, act: function () { again(q, { take: [].filter.call(picks.querySelectorAll('input'), function (c) { return c.checked; }).map(function (c) { return c.value; }) }); } }
+      ]);
+    }
+  }
+  function again(q, answer) {
+    var data = { asked: true }, k;
+    for (k in q.data) data[k] = q.data[k];
+    for (k in answer) data[k] = answer[k];
+    setTimeout(function () { run(q.action, data, q.action === 'checkin' ? 'Checking in: Fusion is exporting the model...' : 'Opening ' + (data.name || '') + '...'); }, 0);
+  }
+
+  function showInfo(i) {
+    box(i.name, function (b) {
+      var dl = el('dl');
+      var listed = (state.data.items || []).filter(function (x) { return x.name === i.name; })[0];
+      fact(dl, 'Description', listed ? listed.description : '');
+      fact(dl, 'Kind', KIND[i.kind] || i.kind);
+      fact(dl, 'Number', i.number);
+      fact(dl, 'Project', i.project || OUTSIDE);
+      fact(dl, 'Revision', i.label + ' (' + i.rev + ')');
+      fact(dl, 'Owner', i.owner ? i.owner + (i.ownerMachine ? ' on ' + i.ownerMachine : '') + ', since ' + when(i.ownerSince) : 'nobody');
+      fact(dl, 'Made with', i.madeWith);
+      fact(dl, 'Used in', i.whereUsed.length ? i.whereUsed.join(', ') : 'no assembly of the vault');
+      fact(dl, 'You may', { none: 'not see it', read: 'open it, not change it', write: 'open and change it', manage: 'open and change it' }[i.access.level] + ' - ' + i.access.why);
+      b.appendChild(dl);
+      b.appendChild(el('h3', '', 'Files'));
+      var fl = el('dl'); fl.id = 'infoFiles';
+      i.files.forEach(function (f) { fact(fl, FILE[f.kind] || f.kind, f.name + ', ' + f.label + ', ' + Math.max(1, Math.round(f.bytes / 1024)) + ' KB'); });
+      b.appendChild(fl);
+      b.appendChild(el('h3', '', 'Revisions'));
+      var hist = el('ol'); hist.id = 'infoHistory';
+      i.history.forEach(function (h) {
+        var li = el('li');
+        li.appendChild(el('span', '', h.label));
+        li.appendChild(el('span', '', h.note || '(no note)'));
+        li.appendChild(el('small', '', when(h.at) + (h.by ? ', ' + h.by : '') + (h.savedIn ? ', saved in ' + h.savedIn : '')));
+        hist.appendChild(li);
+      });
+      b.appendChild(hist);
+      b.appendChild(el('h3', '', 'Notes'));
+      if (!i.notes.length) b.appendChild(el('p', 'soft', 'No notes.'));
+      var notes = el('ol'); notes.id = 'infoNotes';
+      i.notes.forEach(function (n) { var li = el('li'); li.appendChild(el('span', '', '')); li.appendChild(el('span', '', n.text)); li.appendChild(el('small', '', when(n.at) + ', ' + n.by)); notes.appendChild(li); });
+      b.appendChild(notes);
+    }, [
+      { text: 'Add note', id: 'infoNote', act: function () { setTimeout(function () { addNote(i.name); }, 0); } },
+      { text: 'Close', id: 'infoClose', main: true }
+    ]);
+  }
+  function addNote(name) {
+    var t;
+    box('Note on ' + name, function (b) {
+      b.appendChild(el('p', 'soft', 'A note stays with the document and makes no revision.'));
+      t = field(b, 'The note', el('textarea')); t.id = 'noteText';
+    }, [{ text: 'Cancel' }, { text: 'Add the note', id: 'noteOk', main: true, act: function () { if (!t.value.trim()) { t.focus(); return false; } go('note', { name: name, text: t.value }); } }]);
+  }
+  function chooseProject(name, current) {
+    var s;
+    box('Project of ' + name, function (b) {
+      s = field(b, 'Move it to', projectSelect(current)); s.id = 'projectPick';
+      b.appendChild(el('p', 'soft', 'Listed are the projects you may put documents into.'));
+    }, [{ text: 'Cancel' }, { text: 'Move', id: 'projectOk', main: true, act: function () { go('changeProject', { name: name, project: s.value }); } }]);
+  }
+  function projectSelect(current) {
+    var s = el('select');
+    (state.data.writeIn || []).forEach(function (p) { var o = el('option', '', p || OUTSIDE); o.value = p; if (p === current) o.selected = true; s.appendChild(o); });
+    return s;
+  }
+  function askText(title, labelText, value, okText, act) {
+    var t;
+    box(title, function (b) { t = field(b, labelText, el('input')); t.type = 'text'; t.id = 'askText'; t.value = value || ''; t.addEventListener('keydown', function (e) { if (e.key === 'Enter') veil.querySelector('button.main').click(); }); },
+      [{ text: 'Cancel' }, { text: okText, id: 'askTextOk', main: true, act: function () { if (!t.value.trim()) { t.focus(); return false; } act(t.value.trim()); } }]);
+  }
+  // "Check in": the document that is open in Fusion becomes the next revision. What changed, and the two choices, are
+  // asked in a window of their own - as the vault pane of SolidWorks does.
+  function checkinBox() {
+    var d = state.data, a = d && d.active;
+    if (!a) return;
+    var note, major, keep, project;
+    box('Check in ' + a.name, function (b) {
+      note = field(b, 'What changed', el('input')); note.type = 'text'; note.id = 'note';
+      note.addEventListener('keydown', function (e) { if (e.key === 'Enter') veil.querySelector('button.main').click(); });
+      if (a.inVault) {
+        var m = el('label', 'tick'); m.id = 'majorWrap'; m.title = 'This revision starts the next letter';
+        major = el('input'); major.type = 'checkbox'; major.id = 'major'; m.appendChild(major);
+        m.appendChild(document.createTextNode(' next letter (' + (a.nextMajor || '') + ') instead of ' + a.nextLabel));
+        var k = el('label', 'tick'); k.title = 'Stay the owner after the check-in';
+        keep = el('input'); keep.type = 'checkbox'; keep.id = 'keep'; k.appendChild(keep);
+        k.appendChild(document.createTextNode(' keep ownership'));
+        var p = el('p'); p.style.margin = '10px 0 0'; p.style.display = 'flex'; p.style.flexWrap = 'wrap'; p.style.gap = '6px 18px';
+        p.appendChild(m); p.appendChild(k); b.appendChild(p);
+      } else if ((d.projects || []).length) {
+        project = field(b, 'Project', el('select')); project.id = 'newProject';
+        (d.writeIn || []).forEach(function (x) { var o = el('option', '', x || OUTSIDE); o.value = x; if (x === state.project) o.selected = true; project.appendChild(o); });
+      }
+    }, [{ text: 'Cancel' }, { text: 'Check in', id: 'checkinOk', main: true, act: function () {
+      var data = { note: note.value, keep: !!(keep && keep.checked), major: !!(major && major.checked) };
+      if (project) data.project = project.value;
+      go('checkin', data, 'Checking in: Fusion is exporting the model...');
+    } }]);
+  }
+  function confirmBox(title, text, okText, act) {
+    box(title, function (b) { b.appendChild(el('p', '', text)); }, [{ text: 'Cancel' }, { text: okText, id: 'confirmOk', main: true, act: act }]);
+  }
+  // after a window closes: the request goes when the window is gone
+  function go(action, data, working) { setTimeout(function () { run(action, data, working); }, 0); }
+
+  // ---- the menu of a row (right click, or "More") ----
+  var menu = null;
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  function showMenu(entries, x, y) {
+    closeMenu();
+    menu = el('div', 'menu'); menu.setAttribute('role', 'menu');
+    entries.forEach(function (m) {
+      if (!m) { menu.appendChild(el('hr')); return; }
+      var b = el('button', '', m.text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.disabled = !m.on || state.busy;
+      if (m.id) b.dataset.act = m.id;
+      b.addEventListener('click', function () { closeMenu(); m.act(); });
+      menu.appendChild(b);
+    });
+    document.body.appendChild(menu);
+    var r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + 'px';
+    menu.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + 'px';
+    var first = menu.querySelector('button:not(:disabled)'); if (first) first.focus();
+  }
+  function can(item) {
+    var d = state.data, write = item.access === 'write';
+    var hasModel = item.files.indexOf('step') >= 0 || item.files.indexOf('f3d') >= 0;
+    return {
+      open: hasModel,
+      openTake: hasModel && (item.mine || (!item.owner && write)),
+      take: !item.owner && write,
+      deep: item.children.length > 0 && write && (!item.owner || item.mine),
+      release: item.mine || (!!item.owner && !!d.admin),
+      move: write && (!item.owner || item.mine) && (d.writeIn || []).length > 0 && (d.projects || []).length > 0,
+      del: !!d.admin
+    };
+  }
+  function docMenu(item) {
+    var c = can(item), n = item.name;
+    return [
+      { id: 'open', text: 'Open', on: c.open, act: function () { run('open', { name: n }, 'Opening ' + n + '...'); } },
+      { id: 'openTake', text: 'Open and take ownership', on: c.openTake, act: function () { run('open', { name: n, take: true }, 'Opening ' + n + '...'); } },
+      { id: 'openFresh', text: 'Open a fresh copy', on: c.open, act: function () { run('open', { name: n, fresh: true }, 'Opening ' + n + '...'); } },
+      { id: 'info', text: 'Document information', on: true, act: function () { run('info', { name: n }, null); } },
+      null,
+      { id: 'take', text: 'Take ownership', on: c.take, act: function () { run('take', { name: n }); } },
+      { id: 'deep', text: 'Take ownership with everything inside', on: c.deep, act: function () { run('take', { name: n, deep: true }); } },
+      { id: 'release', text: item.owner && !item.mine ? 'Release ownership of ' + item.owner : 'Release ownership', on: c.release, act: function () {
+        if (item.mine) run('release', { name: n });
+        else confirmBox('Release ownership', n + ' is owned by ' + item.owner + '. Their changes that are not checked in stay in their working folder; the document becomes free for others.', 'Release', function () { go('release', { name: n, force: true }); });
+      } },
+      null,
+      { id: 'note', text: 'Add note', on: true, act: function () { addNote(n); } },
+      { id: 'move', text: 'Change project', on: c.move, act: function () { chooseProject(n, item.project); } },
+      { id: 'delete', text: 'Delete', on: c.del, act: function () { confirmBox('Delete ' + n, 'It goes out of the vault. Nothing is destroyed: its folder, with every revision, moves to the "deleted" folder of the vault.', 'Delete', function () { go('delete', { name: n }); }); } },
+      null,
+      { id: 'access', text: 'Explain access', on: true, act: function () { run('access', { name: n }); } }
+    ];
+  }
+  function canProject(p) {
+    var d = state.data, manage = d.manageIn || [];
+    var parent = p.indexOf('/') < 0 ? '' : p.slice(0, p.lastIndexOf('/'));
+    return { inside: manage.indexOf(p) >= 0, change: p !== '' && manage.indexOf(parent) >= 0 };
+  }
+  function projectMenu(p) {
+    var c = canProject(p);
+    return [
+      { id: 'projNew', text: p ? 'New project inside' : 'New project', on: c.inside, act: function () { askText(p ? 'New project in ' + p : 'New project', 'Name', '', 'Make it', function (name) { go('projectAdd', { path: (p ? p + '/' : '') + name }); }); } },
+      { id: 'projRename', text: 'Rename or move', on: c.change, act: function () { askText('Rename or move ' + p, 'Name; with "/" for a project inside another', p, 'Rename', function (to) { go('projectRename', { path: p, to: to }); }); } },
+      { id: 'projDelete', text: 'Delete', on: c.change, act: function () { confirmBox('Delete the project ' + p, 'Only an empty project can be deleted: no documents and no projects inside.', 'Delete', function () { go('projectDelete', { path: p }); }); } },
+      null,
+      { id: 'projAccess', text: 'Explain access', on: true, act: function () { run('access', { project: p }); } }
+    ];
+  }
+
+  // ---- drawing ----
+  function byKey() { var m = {}; (state.data.items || []).forEach(function (i) { m[i.key] = i; }); return m; }
+  function revMark(item) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var w = el('span', 'rev'); w.title = 'revision ' + item.label + ' (' + item.rev + ')';
+    var s = document.createElementNS(ns, 'svg'); s.setAttribute('viewBox', '0 0 11 10'); s.setAttribute('aria-hidden', 'true');
+    var p = document.createElementNS(ns, 'path'); p.setAttribute('d', 'M5.5 1 L10 9 L1 9 Z'); s.appendChild(p);
+    w.appendChild(s);
+    w.appendChild(document.createTextNode(item.label || String(item.rev)));
+    return w;
+  }
+  function rowOf(item, qty, path, hasKids) {
+    var b = el('button', 'row' + (state.picked === item.key ? ' on' : ''));
+    b.type = 'button';
+    b.setAttribute('role', 'treeitem');
+    b.dataset.key = item.key;
+    var tw = el('span', 'tw' + (hasKids ? '' : ' none'), hasKids ? (state.open[path] ? '-' : '+') : '');
+    if (hasKids) { tw.dataset.path = path; b.setAttribute('aria-expanded', state.open[path] ? 'true' : 'false'); }
+    b.appendChild(tw);
+    b.appendChild(el('span', 'nm', item.name));
+    b.title = item.name + (item.description ? ' - ' + item.description : '');
+    if (qty != null) b.appendChild(el('span', 'qty', qty + ' pcs'));
+    if (item.work !== 'none') b.appendChild(el('span', 'copy ' + item.work, item.work === 'current' ? 'copy' : item.work === 'modified' ? 'changed here' : 'old copy'));
+    if (item.owner) b.appendChild(el('span', 'own ' + (item.mine ? 'mine' : 'theirs'), item.mine ? 'yours' : item.owner));
+    b.appendChild(revMark(item));
+    return b;
+  }
+  function branch(key, qty, path, items, trail) {
+    var item = items[key];
+    var li = el('li');
+    if (!item) { li.appendChild(el('div', 'loose', key + ' - not in the vault, or not shown to you')); return li; }
+    var kids = trail.indexOf(key) < 0 ? item.children : [];
+    li.appendChild(rowOf(item, qty, path, kids.length > 0));
+    if (kids.length && state.open[path]) {
+      var ul = el('ul'); ul.setAttribute('role', 'group');
+      kids.forEach(function (c) { ul.appendChild(branch(c.key, c.qty, path + '/' + c.key, items, trail.concat(key))); });
+      li.appendChild(ul);
+    }
+    return li;
+  }
+  function inProject(p) { return state.data.items.filter(function (i) { return (i.project || '') === p; }).sort(function (a, b) { return a.name.localeCompare(b.name); }); }
+  function projectBranch(p, items) {
+    var d = state.data, path = 'P:' + p;
+    if (state.open[path] === undefined) state.open[path] = true;
+    var subs = d.projects.filter(function (x) { return p !== '' && x.indexOf(p + '/') === 0 && x.slice(p.length + 1).indexOf('/') < 0; });
+    var docs = inProject(p);
+    var li = el('li');
+    var b = el('button', 'row proj' + (state.project === p && !state.picked ? ' on' : ''));
+    b.type = 'button'; b.setAttribute('role', 'treeitem'); b.dataset.project = p;
+    b.setAttribute('aria-expanded', state.open[path] ? 'true' : 'false');
+    var tw = el('span', 'tw', state.open[path] ? '-' : '+'); tw.dataset.path = path; b.appendChild(tw);
+    b.appendChild(el('span', 'nm', p === '' ? OUTSIDE : p.slice(p.lastIndexOf('/') + 1)));
+    b.appendChild(el('span', 'count', String(docs.length)));
+    b.title = p === '' ? 'Documents that sit in no project' : p;
+    li.appendChild(b);
+    if (state.open[path]) {
+      var ul = el('ul'); ul.setAttribute('role', 'group');
+      subs.forEach(function (x) { ul.appendChild(projectBranch(x, items)); });
+      docs.forEach(function (i) { ul.appendChild(branch(i.key, null, path + '/' + i.key, items, [])); });
+      li.appendChild(ul);
+    }
+    return li;
+  }
+  function paintTree() {
+    var box = $('tree');
+    box.textContent = '';
+    var d = state.data;
+    if (!d) { box.appendChild(el('div', 'empty', 'Reading the vault...')); return; }
+    if (d.needSettings) {
+      var e = el('div', 'empty');
+      e.appendChild(el('p', '', d.error));
+      var b = el('button', 'main', 'Open the settings'); b.id = 'toSettings'; e.appendChild(b);
+      box.appendChild(e);
+      return;
+    }
+    var items = byKey();
+    var ul = el('ul');
+    var q = state.find.trim().toLowerCase();
+    if (q) {
+      var hits = d.items.filter(function (i) { return [i.name, i.number, i.description, i.project, i.owner].join(' ').toLowerCase().indexOf(q) >= 0; });
+      hits.sort(function (a, b) { return a.name.localeCompare(b.name); });
+      hits.forEach(function (i) { var li = el('li'); li.appendChild(rowOf(i, null, '', false)); ul.appendChild(li); });
+      if (!hits.length) box.appendChild(el('div', 'empty', 'Nothing in the vault has "' + state.find.trim() + '" in its number, name, description, project or owner.'));
+    } else if ((d.projects || []).length) {
+      // the vault as its projects: every document sits in one; an assembly opens to show what it is made of
+      d.projects.filter(function (p) { return p.indexOf('/') < 0; }).forEach(function (p) { ul.appendChild(projectBranch(p, items)); });
+      if (inProject('').length) ul.appendChild(projectBranch('', items));
+    } else {
+      var used = {};
+      d.items.forEach(function (i) { i.children.forEach(function (c) { used[c.key] = true; }); });
+      d.roots.forEach(function (k) { if (!items[k]) return; if (state.open[k] === undefined) state.open[k] = true; ul.appendChild(branch(k, null, k, items, [])); });
+      var loose = d.items.filter(function (i) { return !used[i.key] && d.roots.indexOf(i.key) < 0; });
+      if (loose.length) {
+        if (d.roots.length) { var h = el('li'); h.appendChild(el('div', 'loose', 'Not part of a product')); ul.appendChild(h); }
+        loose.sort(function (a, b) { return a.name.localeCompare(b.name); });
+        loose.forEach(function (i) { ul.appendChild(branch(i.key, null, i.key, items, [])); });
+      }
+    }
+    if (!d.items.length) box.appendChild(el('div', 'empty', d.admin ? 'The vault is empty. Check in a design, or send a product from SolidWorks.' : 'The vault shows you nothing: it is empty, or you may not read its projects. An administrator sets that in the Connector.'));
+    box.appendChild(ul);
+  }
+  function paintDoc() {
+    var d = state.data, a = d && d.active;
+    $('doc').hidden = !a;
+    if (!a) return;
+    $('docName').textContent = a.name;
+    // one short line: the name is said once, everything else about the document is in its information
+    var what = [];
+    if (!a.inVault) what.push('not in the vault yet');
+    else {
+      what.push(a.label || 'revision ' + (a.openedRev || a.rev));
+      what.push(a.mine ? 'yours' : a.owner ? 'owned by ' + a.owner : 'read-only');
+      if (a.mine) what.push('next ' + a.nextLabel);
+      if (a.openedRev && a.openedRev < a.rev) what.push('the vault has a newer revision');
+    }
+    $('docWhat').textContent = what.join(' · ');
+  }
+  // The document that "Take ownership" and "Release ownership" act on: the picked row; with no document picked (a
+  // project, or nothing), the document that is open in Fusion.
+  function target() {
+    var d = state.data;
+    if (!d || !d.items) return null;
+    var item = byKey()[state.picked];
+    if (item) return item;
+    var a = d.active;
+    return a && a.inVault ? d.items.filter(function (x) { return x.name === a.name; })[0] || null : null;
+  }
+  function paintSel() {
+    var d = state.data;
+    var item = d && d.items ? byKey()[state.picked] : null;
+    var proj = !item && d && d.items && state.project !== null ? state.project : null;
+    $('sel').hidden = !(d && d.items) || (!item && proj === null && !d.active);
+    $('selFacts').hidden = !item && proj === null;
+    $('selFiles').hidden = !item;
+    // The picked row is marked in the tree, so its name is not said again here; revisions, notes and the rest are
+    // in "Information".
+    if (proj !== null) {
+      var docs = inProject(proj).length;
+      $('selFacts').textContent = (proj === '' ? 'no project' : 'project') + ' · ' + docs + ' document' + (docs === 1 ? '' : 's');
+      return;
+    }
+    if (!item) return;
+    var facts = [KIND[item.kind] || item.kind, item.label || 'revision ' + item.rev];
+    facts.push(item.mine ? 'yours' : item.owner ? 'owned by ' + item.owner : item.access === 'write' ? 'free' : 'read only for you');
+    if (item.work === 'modified') facts.push('copy changed');
+    if (item.work === 'outdated') facts.push('old copy');
+    $('selFacts').textContent = facts.join(' · ');
+    var files = $('selFiles');
+    files.textContent = '';
+    item.files.forEach(function (k) { var b = el('button', 'quiet', FILE_SHORT[k] || k); b.dataset.file = k; b.title = (FILE[k] || k) + ': open a copy in the working folder'; files.appendChild(b); });
+  }
+  function paintButtons() {
+    var d = state.data;
+    var item = d && d.items ? byKey()[state.picked] : null;
+    var busy = state.busy;
+    $('refresh').disabled = busy;
+    if (!d || !d.items) return;
+    // Open, Information, More: the picked document. Take / Release ownership: the picked document, or the one open
+    // in Fusion when none is picked. Check in: always the document that is open in Fusion.
+    var a = d.active, t = target(), c = item ? can(item) : null;
+    $('open').hidden = $('info').hidden = $('more').hidden = !item;
+    $('open').disabled = busy || !c || !c.open;
+    $('open').title = !c || c.open ? 'Open it in Fusion, saved there under its name' : 'The vault has no model of this item';
+    $('info').disabled = $('more').disabled = busy;
+    var whose = t && !item ? ' (' + t.name + ', open in Fusion)' : '';
+    $('take').hidden = !t || !can(t).take;
+    $('take').disabled = busy;
+    $('take').title = 'Become the owner: only the owner changes it' + whose;
+    $('release').hidden = !t || !t.mine;
+    $('release').disabled = busy;
+    $('release').title = 'Give the ownership back without a check-in' + whose;
+    var ck = $('checkin'), may = !!a && (!a.inVault || a.mine);
+    ck.hidden = !a;
+    ck.disabled = busy || !may;
+    ck.title = !a ? '' : may ? 'The document open in Fusion (' + a.name + ') becomes the next revision, and is saved in Fusion too'
+      : a.owner ? 'The document open in Fusion is owned by ' + a.owner : 'Take ownership of the document open in Fusion first';
+    // one main button: checking in what you own; otherwise opening what is picked
+    var mainIsCheckin = may && (!item || (t && a && t.name === a.name));
+    ck.className = mainIsCheckin ? 'main' : '';
+    $('open').className = mainIsCheckin ? '' : 'main';
+  }
+  function paint() {
+    var d = state.data;
+    $('vaultName').textContent = d && d.vaultName ? d.vaultName : 'Vault';
+    $('vaultName').title = d && d.vault ? d.vault : '';
+    $('who').textContent = d && d.user ? 'you: ' + d.user : '';
+    $('who').title = d && d.admin ? 'You administer this vault' : '';
+    $('findBar').hidden = !(d && d.items && d.items.length);
+    if (d && d.items && state.picked && !byKey()[state.picked]) state.picked = '';
+    if (d && d.items && state.project && (d.projects || []).indexOf(state.project) < 0) state.project = null;
+    paintDoc(); paintTree(); paintSel(); paintButtons();
+  }
+
+  // ---- what the user does ----
+  function pickRow(row) {
+    if (row.dataset.project !== undefined) { state.project = row.dataset.project; state.picked = ''; }
+    else { state.picked = row.dataset.key; state.project = null; }
+  }
+  $('tree').addEventListener('click', function (e) {
+    if (e.target.id === 'toSettings') { run('settings'); return; }
+    var row = e.target.closest ? e.target.closest('.row') : null;
+    if (!row) return;
+    var tw = e.target.classList.contains('tw') ? e.target : null;
+    if (tw && tw.dataset.path) state.open[tw.dataset.path] = !state.open[tw.dataset.path];
+    pickRow(row);
+    paintTree(); paintSel(); paintButtons();
+  });
+  $('tree').addEventListener('dblclick', function (e) {
+    var row = e.target.closest ? e.target.closest('.row') : null;
+    var tw = row ? row.querySelector('.tw') : null;
+    if (tw && tw.dataset.path) { state.open[tw.dataset.path] = !state.open[tw.dataset.path]; paintTree(); }
+  });
+  $('tree').addEventListener('contextmenu', function (e) {
+    var row = e.target.closest ? e.target.closest('.row') : null;
+    e.preventDefault();
+    if (!row || !state.data || !state.data.items) return;
+    pickRow(row);
+    paintTree(); paintSel(); paintButtons();
+    var item = byKey()[state.picked];
+    showMenu(item ? docMenu(item) : projectMenu(state.project), e.clientX, e.clientY);
+  });
+  document.addEventListener('mousedown', function (e) { if (menu && !menu.contains(e.target)) closeMenu(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (menu) closeMenu(); else closeBox(); } });
+  window.addEventListener('blur', closeMenu);
+  $('find').addEventListener('input', function () { state.find = this.value; paintTree(); });
+  $('refresh').addEventListener('click', function () { run('list', null, 'Reading the vault...'); });
+  $('settings').addEventListener('click', function () { run('settings', null, null); });
+  function picked() { var i = byKey()[state.picked]; return i ? i.name : ''; }
+  $('open').addEventListener('click', function () { run('open', { name: picked() }, 'Opening ' + picked() + '...'); });
+  $('take').addEventListener('click', function () { var t = target(); if (t) run('take', { name: t.name }); });
+  $('release').addEventListener('click', function () { var t = target(); if (t) run('release', { name: t.name }); });
+  $('info').addEventListener('click', function () { run('info', { name: picked() }, null); });
+  $('more').addEventListener('click', function () { var i = byKey()[state.picked]; if (!i) return; var r = this.getBoundingClientRect(); showMenu(docMenu(i), r.left, r.top - 8 - 12 * 28); });
+  $('selFiles').addEventListener('click', function (e) { if (e.target.dataset && e.target.dataset.file) run('openFile', { name: picked(), kind: e.target.dataset.file }); });
+  $('checkin').addEventListener('click', checkinBox);
+  window.addEventListener('focus', function () { if (state.data && !state.busy && !veil) run('list', null, null); });
+
+  paint();
+  run('list', null, 'Reading the vault...');
+})();
+</script>
+</body>
+</html>

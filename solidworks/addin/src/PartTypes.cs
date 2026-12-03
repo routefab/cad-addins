@@ -1,5 +1,5 @@
-// The type of a part whose shape could not be recognised, chosen by the person when sending (owner 2026-11-24:
-// "when it cannot be told on export, let the person choose what type the part is"). The choice is remembered per
+// The type of a part whose shape could not be recognised, chosen by the person when sending.
+// The choice is remembered per
 // part file in %APPDATA%\LaserCAM\part-types.json, so a part is asked about once; holding Shift on Send asks again.
 // Nothing is written into the part itself.
 using System;
@@ -100,6 +100,7 @@ namespace LaserCAM.SolidWorks
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = false; MaximizeBox = false; ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
+            WindowPlace.Remember(this, "part-types");   // it opens where it was left
             Font = SystemFonts.MessageBoxFont;
             if (Branding.AppIcon != null) Icon = Branding.AppIcon;
 

@@ -204,8 +204,8 @@ static class ShapeClassifierTest
         // 18. Nothing to measure.
         Check("no faces", ShapeClassifier.Classify(new List<ShapeFace>(), 0, Box(1, 1, 1)), "unknown");
 
-        // Owner 2026-11-24: "a milled part is one where a plane next to the main plane stands at right angles to it and
-        // has another thickness"; "when the type cannot be told, let the person choose".
+        // A milled part is one where a plane next to the main plane stands at right angles to it and
+        // has another thickness; when the type cannot be told, the person chooses.
         // 19. Plate 100 x 60 x 8 with a small pocket 10 x 10, 4 deep: two thicknesses, so milled however small the pocket.
         {
             var f = BoxFaces(100, 60, 8);

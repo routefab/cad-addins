@@ -130,7 +130,7 @@ namespace LaserCAM.SolidWorks
     }
 
     /// <summary>
-    /// Product setup during "Send to LaserCAM" of an assembly (owner 2026-11-18): the part window opens for the export
+    /// Product setup during "Send to RouteFab" of an assembly: the part window opens for the export
     /// anyway, so a small table is shown over it where the opened product is set up (coating, colour). The answers
     /// travel to LaserCAM inside the assembly data ("setup") and fill its Odoo plan, so little is left to mark there.
     /// They are remembered on this computer per file, so a product is asked once. No SolidWorks types here.
@@ -309,6 +309,7 @@ namespace LaserCAM.SolidWorks
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = false; MaximizeBox = false; ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
+            WindowPlace.Remember(this, "product-setup");   // it opens where it was left
             Font = SystemFonts.MessageBoxFont;
             if (Branding.AppIcon != null) Icon = Branding.AppIcon;
 
@@ -353,8 +354,8 @@ namespace LaserCAM.SolidWorks
                 r.ColorBox = new TextBox { Location = new Point(NameW + CoatW + 2 * Gap, i * rowH + 1), Width = ColorW };
                 r.OwnColor = r.Answer.Color != "" && !SameColor(r.Answer.Color, _knownColor);
                 Row row = r;
-                // The colour of a row follows the product colour until the user types another one into it (owner
-                // 2026-11-18: "after filling the first one the others should fill too; a child is edited only when needed").
+                // The colour of a row follows the product colour until the user types another one into it:
+                // after the first one is filled the others fill too; a child is edited only when needed.
                 r.ColorBox.TextChanged += delegate
                 {
                     if (_filling) return;
@@ -374,8 +375,8 @@ namespace LaserCAM.SolidWorks
 
             if (_facts != null)
             {
-                // What the part needs (information) and how it becomes Odoo products (owner 2026-11-18: "see the bends,
-                // countersinks and threads at once; set at once whether it is three products or one with operations").
+                // What the part needs (information) and how it becomes Odoo products: the bends,
+                // countersinks and threads are seen at once, and whether it is three products or one with operations is set at once.
                 string ops = _facts.OperationsText();
                 var opsLabel = new Label { Text = "Operations: " + char.ToLowerInvariant(ops[0]) + ops.Substring(1), AutoEllipsis = true, Location = new Point(Pad, y + 2), Size = new Size(table.Width, 2 * line + 4) };
                 Controls.Add(opsLabel);
@@ -393,7 +394,7 @@ namespace LaserCAM.SolidWorks
                 UpdateProducts();
             }
 
-            var hint = new Label { Text = "The colour follows the product colour: change it in a row only where it differs. Everything can still be changed in LaserCAM.", ForeColor = SystemColors.GrayText, Location = new Point(Pad, y), Size = new Size(table.Width, 2 * line + 4) };
+            var hint = new Label { Text = "The colour follows the product colour: change it in a row only where it differs. Everything can still be changed in RouteFab.", ForeColor = SystemColors.GrayText, Location = new Point(Pad, y), Size = new Size(table.Width, 2 * line + 4) };
             Controls.Add(hint);
             y += hint.Height + 4;
 

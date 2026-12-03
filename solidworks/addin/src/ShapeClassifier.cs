@@ -1,5 +1,5 @@
-// What a part WITHOUT a sheet metal feature is, recognised from its faces (owner 2026-11-23: "it may be a sheet part,
-// it may be milled, it may be turned, it may be a laser-cut tube - make the add-in recognise such parts").
+// What a part WITHOUT a sheet metal feature is, recognised from its faces: it may be a sheet part,
+// milled, turned or a laser-cut tube.
 //
 //   plate  - a flat plate of one thickness, cut through only (holes, slots, any outline; countersinks allowed):
 //            cut from sheet, so it is sent like a sheet metal part (outline DXF + thickness)
@@ -7,8 +7,8 @@
 //            without cuts in the walls: cut from tube
 //   turned - a body of revolution (shaft, bushing, stepped disc)
 //   milled - more than one thickness: a flat part with a step or pocket, a base with a wall of another thickness
-//            on it; also a flat plate too thick to be cut from sheet (owner 2026-11-24: "a milled part is one where a
-//            plane next to the main plane stands at right angles to it and has another thickness")
+//            on it; also a flat plate too thick to be cut from sheet (a milled part is one where a
+//            plane next to the main plane stands at right angles to it and has another thickness)
 //   unknown - nothing of the above could be shown (several bodies, free-form surfaces, a block of one thickness, a
 //            part of one thickness that is not flat): the person chooses the type when sending (PartTypes.cs); the
 //            guess is offered first
@@ -53,7 +53,7 @@ namespace LaserCAM.SolidWorks
         public string Why = "";
         /// <summary>Unknown shape: what it looks like most, offered first when the person is asked ("" = no idea).</summary>
         public string Guess = "";
-        /// <summary>Unknown shape: the type the person chose when sending (owner 2026-11-24); "" = not chosen.</summary>
+        /// <summary>Unknown shape: the type the person chose when sending; "" = not chosen.</summary>
         public string Chosen = "";
         /// <summary>The geometry shows the body is not flat (walls, steps): its largest face is not its outline.</summary>
         public bool NotFlat;
@@ -151,10 +151,10 @@ namespace LaserCAM.SolidWorks
 
         // ---------------- several thicknesses: milled; one thickness but not flat: perhaps bent sheet ----------------
         /// <summary>
-        /// Owner 2026-11-24: "a milled part is one where a plane next to the main plane stands at right angles to it and
-        /// has another thickness". A part cut or bent from sheet has ONE thickness everywhere; a step, a pocket or a
+        /// A milled part is one where a plane next to the main plane stands at right angles to it and
+        /// has another thickness. A part cut or bent from sheet has ONE thickness everywhere; a step, a pocket or a
         /// wall of another thickness makes it milled. Nothing of the kind found: the shape stays unknown and the person
-        /// chooses when sending ("when the type cannot be told, let the person choose"), with a suggestion.
+        /// chooses when sending (when the type cannot be told, the person chooses), with a suggestion.
         /// </summary>
         static void Thicknesses(IList<ShapeFace> faces, double total, double volume, Evidence seen, PartShape r)
         {

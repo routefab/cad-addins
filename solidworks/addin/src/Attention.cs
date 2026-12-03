@@ -6,7 +6,7 @@ namespace LaserCAM.SolidWorks
     /// <summary>
     /// A message for the user while another program is in front (LaserCAM has just opened in the browser): the
     /// SolidWorks button in the taskbar flashes until SolidWorks comes to the front, and the message, owned by the
-    /// SolidWorks window, is then right there (user 2026-11-18: "I find this window only with Alt+Tab").
+    /// SolidWorks window, is then right there, not only reachable with Alt+Tab.
     /// </summary>
     public static class Attention
     {
@@ -22,8 +22,8 @@ namespace LaserCAM.SolidWorks
         const uint FlashTray = 2, FlashUntilInFront = 12;
 
         /// <summary>
-        /// Shows a dialog so that it is seen at once (owner 2026-11-20: "this window must pop up, now it opens and is
-        /// not visible"): it belongs to the SolidWorks main window, so it can never be behind it, and it is brought to
+        /// Shows a dialog so that it is seen at once:
+        /// it belongs to the SolidWorks main window, so it can never be behind it, and it is brought to
         /// the front when it appears. When another program is in front, the SolidWorks taskbar button flashes.
         /// </summary>
         public static System.Windows.Forms.DialogResult ShowDialogInFront(System.Windows.Forms.Form dialog, IntPtr main)

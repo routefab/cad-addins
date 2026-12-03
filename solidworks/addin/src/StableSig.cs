@@ -11,8 +11,8 @@ namespace LaserCAM.SolidWorks
     /// K-factor or bend allowance, every bend, the flat pattern options). The shape itself is added by the caller
     /// (mass properties of the bodies).
     ///
-    /// Deliberately NOT part of it (owner 2026-11-18: "SolidWorks offers to save although nothing changed; a repeated
-    /// send must not make the same flat patterns again"): file date and size (saving a file changes them without
+    /// Deliberately NOT part of it, so that a repeated
+    /// send does not make the same flat patterns again: file date and size (saving a file changes them without
     /// changing the part), the "modified" mark (SolidWorks sets it by the flat pattern export itself), suppression
     /// states (the export flattens and folds the part), the configuration list, cut list and mass numbers (rebuilt by
     /// the export), the sketches SolidWorks itself keeps under the flat pattern, and the last digits of numbers.

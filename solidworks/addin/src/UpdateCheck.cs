@@ -16,7 +16,7 @@ namespace LaserCAM.SolidWorks
     {
         /// Version of the installer this build ships in. MUST match AppVersion in installer/LaserCAM-Setup.iss
         /// (checked by scripts/addins-version-check.mjs).
-        public const string SuiteVersion = "1.4.0";
+        public const string SuiteVersion = "1.16.0";
 
         const string ReleasesPage = "https://github.com/kindiss/lasercam-cad-addins/releases/latest";
         const string OwnUrlPrefix = "https://github.com/kindiss/lasercam-cad-addins/releases/";
@@ -128,7 +128,7 @@ namespace LaserCAM.SolidWorks
                 var s = LoadState();
                 if (Json.Str(s, "declined") == info.Version && (DateTime.UtcNow - Time(s, "declinedAt")).TotalDays < AskAgainDays) return false;
                 var answer = MessageBox.Show(owner,
-                    "A newer version of the LaserCAM add-ins is available: " + info.Version + " (you have " + SuiteVersion + ").\n\n"
+                    "A newer version of UCASE RouteFab is available: " + info.Version + " (you have " + SuiteVersion + ").\n\n"
                     + "Download the installer now? Close SolidWorks and Fusion before you run it; your settings are kept.",
                     title, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                 if (answer == DialogResult.Yes) Process.Start(info.Url);

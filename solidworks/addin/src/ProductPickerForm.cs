@@ -23,8 +23,8 @@ namespace LaserCAM.SolidWorks
     {
         readonly OdooClient _odoo;
         readonly int _preselectProductId;
-        readonly RadioButton _actOnly = new RadioButton { Text = "Send to LaserCAM only: nesting, weight and time (no Odoo product, nothing saved to Odoo)", AutoSize = true };
-        readonly RadioButton _actLaser = new RadioButton { Text = "Send to LaserCAM and Odoo: nesting, weight and time; \"Save to Odoo\" there", AutoSize = true };
+        readonly RadioButton _actOnly = new RadioButton { Text = "Send to RouteFab only: nesting, weight and time (no Odoo product, nothing saved to Odoo)", AutoSize = true };
+        readonly RadioButton _actLaser = new RadioButton { Text = "Send to RouteFab and Odoo: nesting, weight and time; \"Save to Odoo\" there", AutoSize = true };
         readonly RadioButton _actOdoo = new RadioButton { Text = "Send files straight to the Odoo product (no nesting)", AutoSize = true };
         readonly CheckBox _fDxf = new CheckBox { Text = "DXF flat pattern", AutoSize = true };
         readonly CheckBox _fStep = new CheckBox { Text = "STEP", AutoSize = true };
@@ -36,7 +36,7 @@ namespace LaserCAM.SolidWorks
         readonly RadioButton _rowProduct = new RadioButton { Text = "the selected row IS this part (update it; its reference goes into the part's Number)", AutoSize = true, Checked = true };
         readonly RadioButton _rowTemplate = new RadioButton { Text = "the selected row is a TEMPLATE: create a new product, take material / thickness / sheet from its BOM", AutoSize = true };
         readonly RadioButton _rowNew = new RadioButton { Text = "ignore the list: new product without a template", AutoSize = true };
-        // AutoSize: at larger Windows text sizes a fixed 120 px cut "Send to LaserCAM" off.
+        // AutoSize: at larger Windows text sizes a fixed 120 px cut "Send to RouteFab" off.
         readonly Button _ok = new Button { Text = "Send", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, MinimumSize = new Size(120, 30), Padding = new Padding(8, 0, 8, 0) };
         readonly Button _cancel = new Button { Text = "Cancel", Width = 90, Height = 30, DialogResult = DialogResult.Cancel };
         readonly Label _status = new Label { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0) };
@@ -54,33 +54,33 @@ namespace LaserCAM.SolidWorks
         /// <summary>True when the dialog is shown for an assembly: the same choices as for a part, worded for an assembly.</summary>
         readonly bool _assembly;
 
-        /// <summary>The texts that differ for an assembly (owner 2026-11-20: one path - an assembly is sent like a single
+        /// <summary>The texts that differ for an assembly (one path - an assembly is sent like a single
         /// part, the Send dialog comes first, then the product setup tables).</summary>
         internal static Dictionary<string, string> AssemblyTexts()
         {
             return new Dictionary<string, string>
             {
-                { "only", "Send to LaserCAM only: nesting of its sheet metal parts, weight and time (nothing saved to Odoo)" },
-                { "laser", "Send to LaserCAM and Odoo: nesting; \"Create in Odoo\" there builds the product with its bill of materials" },
+                { "only", "Send to RouteFab only: nesting of its sheet metal parts, weight and time (nothing saved to Odoo)" },
+                { "laser", "Send to RouteFab and Odoo: nesting; \"Create in Odoo\" there builds the product with its bill of materials" },
                 { "odoo", "Send files straight to the Odoo product of this assembly (no nesting)" },
                 { "pdf", "PDF drawing (<assembly>.SLDDRW)" },
                 { "cad", "CAD file (.SLDASM)" },
                 { "rowProduct", "the selected row IS this assembly (its bill of materials is updated; its reference goes into the assembly's Number)" },
-                { "rowNew", "ignore the list: a new product (\"Create in Odoo\" in LaserCAM creates it)" },
+                { "rowNew", "ignore the list: a new product (\"Create in Odoo\" in RouteFab creates it)" },
             };
         }
 
-        /// <summary>The texts for a single part that goes the same way as an assembly (owner 2026-11-20: a part must get
+        /// <summary>The texts for a single part that goes the same way as an assembly (a part must get
         /// coating, bending, STEP and the data file exactly as an assembly does).</summary>
         internal static Dictionary<string, string> PartTexts()
         {
             return new Dictionary<string, string>
             {
-                { "only", "Send to LaserCAM only: nesting, weight and time (nothing saved to Odoo)" },
-                { "laser", "Send to LaserCAM and Odoo: nesting; \"Create in Odoo\" there builds the product with its bill of materials" },
+                { "only", "Send to RouteFab only: nesting, weight and time (nothing saved to Odoo)" },
+                { "laser", "Send to RouteFab and Odoo: nesting; \"Create in Odoo\" there builds the product with its bill of materials" },
                 { "odoo", "Send files straight to the Odoo product (no nesting)" },
                 { "rowProduct", "the selected row IS this part (its bill of materials is updated; its reference goes into the part's Number)" },
-                { "rowNew", "ignore the list: a new product (\"Create in Odoo\" in LaserCAM creates it)" },
+                { "rowNew", "ignore the list: a new product (\"Create in Odoo\" in RouteFab creates it)" },
             };
         }
 
@@ -107,9 +107,10 @@ namespace LaserCAM.SolidWorks
                 // An assembly has no flat pattern of its own.
                 _fDxf.Visible = false;
             }
-            Text = "LaserCAM - " + title + " (" + number + ")";
+            Text = "RouteFab - " + title + " (" + number + ")";
             Width = 1000; Height = 660;
             StartPosition = FormStartPosition.CenterScreen;
+            WindowPlace.Remember(this, "product-picker");   // it opens where it was left
             MinimizeBox = false;
             Font = SystemFonts.MessageBoxFont;
             if (Branding.AppIcon != null) Icon = Branding.AppIcon;
@@ -156,7 +157,7 @@ namespace LaserCAM.SolidWorks
                 foreach (var c in new[] { _fDxf, _fStep, _fPdf, _fCad }) c.Enabled = d;
                 // LaserCAM only: the Odoo product is not needed, so the list and its options are greyed out.
                 foreach (var c in new Control[] { hint, _search, _btnSearch, _list, _rowProduct, _rowTemplate, _rowNew }) c.Enabled = !only;
-                _ok.Text = d ? "Send files to Odoo" : "Send to LaserCAM";
+                _ok.Text = d ? "Send files to Odoo" : "Send to RouteFab";
             };
             _actOnly.CheckedChanged += sync; _actLaser.CheckedChanged += sync; _actOdoo.CheckedChanged += sync; sync(null, null);
 
@@ -247,7 +248,7 @@ namespace LaserCAM.SolidWorks
             var domain = new List<object>();
             if (q != "") { domain.Add("|"); domain.Add(new object[] { "default_code", "ilike", q }); domain.Add(new object[] { "name", "ilike", q }); }
             // display_name carries the variant values ("... (RAL 9005)"): two colour variants of one product share the code and
-            // the name, and without it the list showed two rows that looked the same (owner 2026-11-20).
+            // the name, and without it the list showed two rows that looked the same.
             var prods = _odoo.SearchRead("product.product", domain.ToArray(), new[] { "id", "default_code", "name", "display_name", "product_tmpl_id" }, 100);
             var items = prods.Select(p => new Item { Id = Convert.ToInt32(p["id"]), TmplId = Json.M2oId(p["product_tmpl_id"]), Code = Json.Str(p, "default_code"), Name = VariantName(Json.Str(p, "display_name"), Json.Str(p, "default_code"), Json.Str(p, "name")), Row = p }).OrderBy(i => i.Code).ThenBy(i => i.Name).ToList();
             if (items.Count == 0) return items;

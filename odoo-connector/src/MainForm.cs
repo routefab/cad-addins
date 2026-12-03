@@ -21,7 +21,8 @@ namespace LaserCAM.OdooConnector
         readonly TextBox _search = new TextBox { Width = 260 };
         readonly Button _btnSearch = new Button { Text = "Search", Width = 80 };
         readonly Button _btnSettings = new Button { Text = "Settings...", Width = 90 };
-        readonly Button _btnNest = new Button { Text = "Nest in LaserCAM", Width = 150, Height = 32 };
+        readonly Button _btnVault = new Button { Text = "Vault administration...", Width = 150 };
+        readonly Button _btnNest = new Button { Text = "Nest in RouteFab", Width = 150, Height = 32 };
         readonly CheckBox _template = new CheckBox { Text = "Template only (new products are copies of it)", AutoSize = true, Checked = true };
         readonly ListView _list = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill, HideSelection = false, ShowItemToolTips = true };
         readonly Label _status = new Label { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0) };
@@ -33,14 +34,15 @@ namespace LaserCAM.OdooConnector
 
         public MainForm()
         {
-            Text = "LaserCAM Odoo Connector";
+            Text = "UCASE RouteFab Connector";
             Width = 1000; Height = 620;
             StartPosition = FormStartPosition.CenterScreen;
+            WindowPlace.Remember(this, "connector");   // it opens where it was left
             Font = SystemFonts.MessageBoxFont;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(8, 6, 8, 0), FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            top.Controls.AddRange(new Control[] { new Label { Text = "Bill of materials:", AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, _search, _btnSearch, _btnSettings, _odooLbl, _updateLink });
+            top.Controls.AddRange(new Control[] { new Label { Text = "Bill of materials:", AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, _search, _btnSearch, _btnSettings, _btnVault, _odooLbl, _updateLink });
             var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(8, 6, 8, 0), FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
             bottom.Controls.AddRange(new Control[] { _btnNest, new Label { Width = 20 }, _template });
             _template.Margin = new Padding(3, 9, 3, 3);
@@ -53,6 +55,10 @@ namespace LaserCAM.OdooConnector
             _search.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; var _ = LoadBoms(); } };
             _btnSettings.Click += (o, e) => { if (EditSettings()) { var _ = LoadBoms(); } };
             _btnNest.Click += (o, e) => { var _ = Nest(); };
+            // The vault's administration (projects, users, access) lives here, the way VaultAdmin was a program of its own -
+            // when the vault was installed: it is a part of the setup a person may leave out.
+            _btnVault.Visible = VaultFeature.Installed;
+            _btnVault.Click += (o, e) => { using (var f = new VaultAdminForm()) f.ShowDialog(this); };
             _updateLink.LinkClicked += (o, e) => { try { System.Diagnostics.Process.Start((string)_updateLink.Tag); } catch { } };
             // "Drawing" column: click PDF -> download the product's (else the BOM's) drawing and open it with the default PDF app.
             _list.MouseClick += (o, e) =>
@@ -67,7 +73,7 @@ namespace LaserCAM.OdooConnector
                 _s = Settings.Load();
                 if (string.IsNullOrEmpty(_s.ODOO_API_KEY) || string.IsNullOrEmpty(_s.LC_KEY) || _s.LC_PID == "0")
                 {
-                    MessageBox.Show("Welcome to LaserCAM. Fill in your LaserCAM key (LC_PID, LC_KEY) and the Odoo API key once; they are stored on this PC only.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Welcome to UCASE RouteFab. Fill in your RouteFab key (LC_PID, LC_KEY) and the Odoo API key once; they are stored on this PC only.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     if (!EditSettings()) { Close(); return; }
                 }
                 Apply();
@@ -128,7 +134,7 @@ namespace LaserCAM.OdooConnector
                     _list.Items.Add(it);
                 }
                 _list.EndUpdate();
-                Status(boms.Count + " bills of materials" + (q.Trim() != "" ? " matching \"" + q.Trim() + "\"" : " (newest)") + ". Tick one or more and click Nest in LaserCAM. Grey = no DXF or STEP attached. Click PDF to open the drawing.");
+                Status(boms.Count + " bills of materials" + (q.Trim() != "" ? " matching \"" + q.Trim() + "\"" : " (newest)") + ". Tick one or more and click Nest in RouteFab. Grey = no DXF or STEP attached. Click PDF to open the drawing.");
             }
             catch (Exception ex)
             {
@@ -166,10 +172,15 @@ namespace LaserCAM.OdooConnector
             _btnNest.Enabled = false;
             try
             {
-                Status("Collecting BOM lines, work centers and DXF / STEP / PDF files from Odoo...");
-                var pkg = await Task.Run(() => OdooExport.Collect(_odoo, sel));
-                if (!pkg.Dxfs.Any(d => !d.Name.ToLowerInvariant().EndsWith(".pdf")) && MessageBox.Show("None of the selected products has a DXF or STEP attachment. LaserCAM will open the BOM without parts (you can drop DXF or STEP files there). Continue?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                Status("Creating the LaserCAM job...");
+                // The whole product, exactly as the Odoo module sends it: every ticked BOM is walked down to
+                // the last level; the sheet parts found there go to nesting, and LaserCAM also gets the tree, the 3D models of
+                // the assemblies and the CAD data files (which holes are threads or countersinks).
+                Status("Reading the product structure, CAD data files and DXF / STEP / PDF files from Odoo...");
+                var fab = await Task.Run(() => FabTree.Walk(_odoo, sel));
+                var pkg = await Task.Run(() => OdooExport.Collect(_odoo, OdooExport.ByIds(_odoo, fab.NestBomIds)));
+                FabTree.FitSteps(fab, FabTree.StepBudget(fab, pkg));
+                if (!pkg.Dxfs.Any(d => !d.Name.ToLowerInvariant().EndsWith(".pdf")) && MessageBox.Show("None of the selected products has a DXF or STEP attachment. RouteFab will open the BOM without parts (you can drop DXF or STEP files there). Continue?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                Status("Creating the RouteFab job...");
                 var odoo = new Dictionary<string, object> { { "url", _s.ODOO_URL }, { "apiKey", _s.ODOO_API_KEY } };
                 if (!string.IsNullOrEmpty(_s.ODOO_DB)) odoo["db"] = _s.ODOO_DB;
                 var body = new Dictionary<string, object>
@@ -178,13 +189,18 @@ namespace LaserCAM.OdooConnector
                     { "dxfs", pkg.Dxfs.Select(d => new Dictionary<string, object> { { "name", d.Name }, { "b64", d.B64 }, { "source", d.Source } }).ToArray() },
                     { "odoo", odoo }, { "template", _template.Checked },
                     { "templateTmplId", pkg.TemplateTmplId },
+                    { "whole", true },
+                    { "tree", fab.Nodes.Select(n => n.ToJson()).ToArray() },
+                    { "steps", fab.Steps.Select(f => f.ToJson()).ToArray() },
+                    { "cads", fab.Cads.Select(f => f.ToJson()).ToArray() },
                 };
                 var resp = await Task.Run(() => _lc.Post("/odoo-job", body));
                 string url = Json.Str(resp, "url");
-                if (url == "") throw new Exception("LaserCAM did not return a job url.");
+                if (url == "") throw new Exception("RouteFab did not return a job url.");
                 Process.Start(url);
                 string left = pkg.SkippedPdfs.Count > 0 ? " Drawings left out to keep the job small: " + string.Join(", ", pkg.SkippedPdfs) + "." : "";
-                Status("LaserCAM opened in the browser with " + string.Join(", ", pkg.Codes) + " (" + pkg.Dxfs.Count + " DXF / STEP / PDF). Nest there and click \"Save to Odoo\". The link works once, for 1 hour." + left);
+                if (fab.SkippedSteps.Count > 0) left += " 3D models left out to keep the job small: " + string.Join(", ", fab.SkippedSteps) + ".";
+                Status("RouteFab opened in the browser with " + string.Join(", ", sel.Select(b => b.Code != "" ? b.Code : b.ProductName)) + ": " + fab.Nodes.Count + " products in the structure, " + fab.NestBomIds.Count + " to nest (" + pkg.Dxfs.Count + " DXF / STEP / PDF), " + fab.Cads.Count + " CAD data files. Nest there and click \"Save to Odoo\". The link works once, for 1 hour." + left);
             }
             catch (Exception ex)
             {

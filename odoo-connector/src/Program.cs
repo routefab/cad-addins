@@ -3,13 +3,13 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("LaserCAM Odoo Connector")]
-[assembly: AssemblyDescription("Nest Odoo bills of materials in LaserCAM and save the result back (Odoo Enterprise / Online, no module)")]
+[assembly: AssemblyTitle("UCASE RouteFab Connector")]
+[assembly: AssemblyDescription("Nest Odoo bills of materials in RouteFab and save the result back (Odoo Enterprise / Online, no module)")]
 [assembly: AssemblyCompany("UCASE MB")]
-[assembly: AssemblyProduct("LaserCAM")]
+[assembly: AssemblyProduct("UCASE RouteFab")]
 [assembly: AssemblyCopyright("UCASE MB")]
-[assembly: AssemblyVersion("1.0.6.0")]
-[assembly: AssemblyFileVersion("1.0.6.0")]
+[assembly: AssemblyVersion("1.0.11.0")]
+[assembly: AssemblyFileVersion("1.0.11.0")]
 [assembly: ComVisible(false)]
 
 namespace LaserCAM.OdooConnector

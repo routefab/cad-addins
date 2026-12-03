@@ -1,4 +1,4 @@
-// Reuse of unchanged exports (owner 2026-11-17): a flat pattern DXF or a drawing PDF made for an earlier send is
+// Reuse of unchanged exports: a flat pattern DXF or a drawing PDF made for an earlier send is
 // taken again when nothing it depends on has changed, so sending the same product twice does not wait for SolidWorks.
 // This file is the plain part: keys, file stamps, the folder with stored files. What "unchanged" means for a part
 // or a drawing is decided in AssemblySend.cs.

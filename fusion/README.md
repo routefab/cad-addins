@@ -1,17 +1,17 @@
-# LaserCAM -> Autodesk Fusion: "Send to LaserCAM" (Python add-in)
+# RouteFab -> Autodesk Fusion: "Send to RouteFab" (Python add-in)
 
-One click on the active sheet metal component: flat pattern DXF -> LaserCAM (job in the browser, or
+One click on the active sheet metal component: flat pattern DXF -> RouteFab (job in the browser, or
 silent `/api/quote` with weight, time, price from YOUR account database) -> Odoo product by number
 (Internal Reference = component Part Number) updated or created, DXF attached.
 
 This is a one-to-one port of the SolidWorks VBA macro `solidworks/ExportToOdoo.bas`: same flow, same
-messages, same Odoo and LaserCAM calls. Requires build 122 on the server (`/api/quote`, `/api/job`).
+messages, same Odoo and RouteFab calls. Requires build 122 on the server (`/api/quote`, `/api/job`).
 
 Folder `fusion/LaserCAM/`:
 
 | File | What |
 |---|---|
-| `LaserCAM.py` | the add-in (two commands: "Send to LaserCAM", "LaserCAM Settings") |
+| `LaserCAM.py` | the add-in (two commands: "Send to RouteFab", "RouteFab Settings") |
 | `LaserCAM.manifest` | Fusion add-in manifest (runs on startup) |
 | `resources/16x16.png`, `32x32.png` (+ `@2x`) | button icons |
 
@@ -28,14 +28,66 @@ from Utilities - ADD-INS). Build it with Inno Setup 6: `ISCC.exe installer\Laser
    `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/LaserCAM`).
 2. Fusion -> **Utilities** tab -> **ADD-INS** -> **Add-Ins** tab -> select `LaserCAM` -> **Run**.
    Tick **Run on Startup** so it loads every time.
-3. A panel **LaserCAM** with the buttons **Send to LaserCAM** and **LaserCAM Settings** appears on the
+3. A panel **RouteFab** with the buttons **Send to RouteFab** and **RouteFab Settings** appears on the
    **SOLID** tab (and on the **SHEET METAL** tab) of the DESIGN workspace.
-4. Click **LaserCAM Settings** and fill in:
-   - `LaserCAM contact id (LC_PID)` - your Odoo contact id (res.partner), the same one the LaserCAM bridge uses;
+4. Click **RouteFab Settings** and fill in:
+   - `LaserCAM contact id (LC_PID)` - your Odoo contact id (res.partner), the same one the RouteFab bridge uses;
    - `LaserCAM key (LC_KEY)` - `x_studio_lasercam_key` from that contact;
    - `Odoo API key` - your Odoo user API key (Odoo -> avatar -> My Profile -> Account Security -> New API Key);
-   - `Odoo URL` (already `https://ucase.odoo.com`), default gas, sheet, spacing, price per kg.
+   - `Odoo URL` (your Odoo address, for example `https://mycompany.odoo.com`), default gas, sheet, spacing, price per kg.
    Click **Save**.
+
+## A whole assembly in one click
+
+When the active design is an assembly (it has components and you have not selected one body or one part), the same
+button sends the whole product: the structure with quantities, the flat pattern of every sheet part, the drawings and
+the STEP models go to RouteFab as one job. RouteFab opens with the product tree; nesting and "Create in Odoo" happen
+there. No questions are asked in Fusion.
+
+Where the data of a part comes from:
+
+1. **The vault** (setting `PDM_VAULT`, "Vault folder" in RouteFab Settings) - a shared folder that holds every part by
+   name with its data (kind, number, material, thickness, bends, threads) and files (STEP, flat pattern DXF, drawing
+   PDF). A model that came into Fusion through STEP is plain solids; with the vault its parts keep everything the
+   original CAD system knew. The vault is filled outside Fusion (RouteFab `pdm/`).
+2. **Fusion itself** for a part the vault does not hold: a sheet metal component gives its thickness, material and
+   flat pattern; any made part gives its STEP (setting `EXPORT_STEP`).
+3. **Threads and countersinks always from the model in Fusion**, for every made part: threads from the thread features
+   of the component (a tapped hole of the Hole command counts too), countersinks from the shape - a conical face of a
+   hole that opens from a smaller round edge to a larger one. What the model does not show (a body that came through
+   STEP has no thread features) stays as the vault had it. The log `%APPDATA%\LaserCAM\fusion-addin.log` says what was
+   read for each part.
+
+The structure always comes from the Fusion model. When it differs from the structure the vault holds (for example a
+STEP file leaves hidden parts out), the closing message lists the differences.
+
+## One part
+
+Select one sheet metal body or one part first to send that part alone. It goes the same road as an assembly: the part
+is the product and its only part, with the same data, drawing and STEP. With Odoo filled in, the Send dialog comes
+first; its two "Send to RouteFab" choices lead to this road (the Odoo product is found and created from RouteFab, the
+product row picked in the dialog is not used), "Send files straight to the Odoo product" works as before. With "Open
+RouteFab in the browser" switched off the part is quoted silently, as before.
+
+## The vault window (button "Vault")
+
+A panel beside the model with what the vault holds: products, the assemblies and parts under them, the revision and
+the owner of each. It works the way SolidWorks Workgroup PDM does - no server, a shared folder:
+
+- **Open** - the model is copied into your working folder (setting `PDM_WORKDIR`, "Working folder") and Fusion opens
+  the copy as a new document. The vault's own files are read-only and never edited.
+- **Take ownership** - the item is yours to change; one owner at a time. Others see your name on it.
+- **Check in** - the design open in Fusion is exported (STEP and Fusion archive) and becomes the next revision, with
+  your name, the time and your note. The structure is written as it is in the Fusion model; parts the vault did not
+  know are added. Only the owner can check in. A design that is not in the vault yet is checked in as a new item.
+- **Release ownership** - give it back without a check-in.
+- The files of an item (STEP, flat pattern, drawing, SolidWorks file) open as copies in the program Windows uses
+  for them.
+
+Fusion itself always lets you edit an open document; "read-only" here means that without ownership your changes
+cannot go into the vault.
+
+The add-in is three files in one folder: `LaserCAM.py`, `lcvault.py` (the vault rules) and `vault.html` (the panel).
 
 ## Settings
 
@@ -44,10 +96,10 @@ also edit the file by hand). The keys match the VBA macro constants:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `LC_API` | `https://laser.ucase.eu/api` | LaserCAM server API |
-| `LC_PID` | `0` | Odoo contact id that holds the LaserCAM plan |
-| `LC_KEY` | `""` | LaserCAM key from that contact |
-| `ODOO_URL` | `https://ucase.odoo.com` | Odoo base URL |
+| `LC_API` | `https://laser.ucase.eu/api` | RouteFab server API |
+| `LC_PID` | `0` | Odoo contact id that holds the RouteFab plan |
+| `LC_KEY` | `""` | RouteFab key from that contact |
+| `ODOO_URL` | *(empty)* | Odoo base URL, for example `https://mycompany.odoo.com` |
 | `ODOO_API_KEY` | `""` | Odoo user API key |
 | `ODOO_DB` | `""` | empty = default database (Odoo Online) |
 | `NUMBER_PROPERTY` | `Number` | unused in Fusion - the Odoo number is the component **Part Number** |
@@ -59,34 +111,37 @@ also edit the file by hand). The keys match the VBA macro constants:
 | `PRICE_PER_KG` | `0.9` | material price EUR/kg |
 | `QUANTITY` | `1` | quantity for the quote (sheet count); weight/time are per piece |
 | `OPEN_APP` | `true` | true: open LaserCAM in the browser; false: silent `/api/quote` + write to Odoo from the add-in |
-| `SEND_ODOO_FROM_APP` | `true` | true: LaserCAM's "Save to Odoo" writes to Odoo directly (credentials travel with the job, server memory only) |
+| `SEND_ODOO_FROM_APP` | `true` | true: RouteFab's "Save to Odoo" writes to Odoo directly (credentials travel with the job, server memory only) |
+| `PDM_VAULT` | `""` | folder of the shared vault (part data, flat patterns, drawings, STEP by part name); empty = no vault |
+| `PDM_WORKDIR` | `""` | your working folder: copies of the files opened from the vault; empty = `Documents\LaserCAM Vault` |
+| `EXPORT_STEP` | `true` | sending an assembly: the STEP models travel to RouteFab too |
 
 In the settings dialog the two keys are shown masked (`****1234`); leave a key field empty to keep the
 stored value. The add-in never logs or displays a key in full.
 
 ## Modes
 
-- `OPEN_APP = true` (default): the add-in creates a LaserCAM job and opens it in the browser, then
-  returns immediately. In LaserCAM you nest and click **Save to Odoo**: weight, DXF, BOM sheet quantity
+- `OPEN_APP = true` (default): the add-in creates a RouteFab job and opens it in the browser, then
+  returns immediately. In RouteFab you nest and click **Save to Odoo**: weight, DXF, BOM sheet quantity
   (kg with waste) and the laser operation time go straight into your Odoo. Your Odoo URL + API key travel
-  with the job and are kept only in the LaserCAM server memory while the job lives (2 h); they never reach
+  with the job and are kept only in the RouteFab server memory while the job lives (2 h); they never reach
   the browser (`SEND_ODOO_FROM_APP = true`).
 - `OPEN_APP = false`: silent `/api/quote`, no browser, result in 5-15 s, written to Odoo by the add-in
   (weight, DXF attachment, quote summary) and shown in a message box.
 
-## Without Odoo (LaserCAM only)
+## Without Odoo (RouteFab only)
 
 Two ways:
 
-1. Odoo is set up, but this part should go to LaserCAM only: in the Send dialog choose **Send to LaserCAM
+1. Odoo is set up, but this part should go to RouteFab only: in the Send dialog choose **Send to RouteFab
    only** under "What to do". No product row has to be picked, no product is created and nothing is saved
    to Odoo. The choice is remembered for the next send.
 2. No Odoo at all: as below.
 
-Leave `ODOO_URL` and `ODOO_API_KEY` both empty and fill in `LC_PID` + `LC_KEY`. **Send to LaserCAM** then
-sends the flat pattern straight to LaserCAM: no product list, no Part Number question (the Part Number
+Leave `ODOO_URL` and `ODOO_API_KEY` both empty and fill in `LC_PID` + `LC_KEY`. **Send to RouteFab** then
+sends the flat pattern straight to RouteFab: no product list, no Part Number question (the Part Number
 is used as the part name when it is set, otherwise the component name), thickness and material come
-from Fusion, and nothing is read from or written to Odoo. With `OPEN_APP = true` LaserCAM opens in the
+from Fusion, and nothing is read from or written to Odoo. With `OPEN_APP = true` RouteFab opens in the
 browser for nesting and file download; with `OPEN_APP = false` the quote (weight, time, price) is shown
 in a message box and stored in the component attributes. Filling in only one of the two Odoo fields is
 treated as an unfinished Odoo setup and the add-in asks for the missing one.
@@ -94,15 +149,15 @@ treated as an unfinished Odoo setup and the add-in asks for the missing one.
 ## Where material, thickness and sheet come from (setting `USE_ODOO_SHEET`)
 
 `true` (default): from the Odoo product's BOM sheet line (e.g. `DC01 3x1250x2500`): thickness = smallest
-of the three numbers, sheet = the other two, material = the whole text; LaserCAM finds the material by its
+of the three numbers, sheet = the other two, material = the whole text; RouteFab finds the material by its
 name or "Other names" (add `DC01` to Carbon steel once). If the product has no BOM, the BOM of the product
 `TEMPLATE_NUMBER` is used. Fusion material names are ignored; if the Fusion sheet metal thickness differs
 from the Odoo sheet by more than 0.05 mm, the add-in asks which one to use.
 `false`: thickness from the sheet metal rule, material from the body material (Fusion physical material name).
 
-No BOM and no template: LaserCAM picks the raw material itself from its own list by the Fusion material
+No BOM and no template: RouteFab picks the raw material itself from its own list by the Fusion material
 name (aliases such as DC01, S235, AISI 304 in Database -> Materials -> Other names) and the sheet
-thickness; if nothing matches, pick it from the **Odoo sheet** list in LaserCAM. "Save to Odoo" is locked
+thickness; if nothing matches, pick it from the **Odoo sheet** list in RouteFab. "Save to Odoo" is locked
 until a sheet is picked, then it creates the BOM (sheet line in kg per piece), the work center
 "Laser <code>" and the laser operation exactly like the LaserCAM Odoo module (see `solidworks/README.md`).
 
@@ -116,15 +171,15 @@ until a sheet is picked, then it creates the BOM (sheet line in kg per piece), t
    component name), the add-in asks for the number and writes it back into the Part Number.
 3. Nothing selected = root component. Select exactly one component (occurrence) in the browser to send
    that component instead.
-4. Click **Send to LaserCAM** (SOLID tab -> LaserCAM panel).
-   `OPEN_APP = true`: the browser opens LaserCAM with the part; nest, then click "Save to Odoo".
+4. Click **Send to RouteFab** (SOLID tab -> RouteFab panel).
+   `OPEN_APP = true`: the browser opens RouteFab with the part; nest, then click "Save to Odoo".
    `OPEN_APP = false`: after 5-15 s the message with net/gross kg, time, price, parts per sheet appears.
 
 Gas: `DEFAULT_GAS` from the settings (the macro's per-part `LC_Gas` / `LC_Material` custom properties
 have no Fusion equivalent in this version).
 
-Material matching: the Fusion material name (e.g. `Steel`, `DC01`) must match a LaserCAM database
-material by name **or by one of its "Other names"** (LaserCAM -> Equipment settings -> Database ->
+Material matching: the Fusion material name (e.g. `Steel`, `DC01`) must match a RouteFab database
+material by name **or by one of its "Other names"** (RouteFab -> Equipment settings -> Database ->
 column "Other names"). Case does not matter.
 
 ## What is written to Odoo
@@ -132,7 +187,7 @@ column "Other names"). Case does not matter.
 | Where | What |
 |---|---|
 | `product.product` | found by `default_code` = Part Number (fallback: name starts with the number); created when missing (`name`, `default_code`, `type: consu`) after a confirmation |
-| `product.product.weight` | net kg (area without holes x thickness x density) - `OPEN_APP = false` only; otherwise LaserCAM writes it |
+| `product.product.weight` | net kg (area without holes x thickness x density) - `OPEN_APP = false` only; otherwise RouteFab writes it |
 | attachment (`ir.attachment` on `product.template`) | flat pattern DXF (`<number>.dxf`, `application/dxf`) |
 | `x_studio_lasercam_quote` (optional Studio Text field on the product) | JSON: net/gross kg, time, price, parts per sheet, thickness, material, gas, date (skipped silently if the field does not exist) |
 
@@ -148,7 +203,7 @@ search by name).
 
 ## Updates
 
-From 1.4.0 the add-in tells you when a newer version is available. After a command it asks the LaserCAM server
+From 1.4.0 the add-in tells you when a newer version is available. After a command it asks the RouteFab server
 (`<LC_API>/addins/version`) at most once a day, on a background thread; the request carries no data about you,
 your PC or your files. If a newer version exists you are asked once whether to open the download - nothing is
 downloaded or installed without your click, and "No" is remembered for a week. Switch it off with
@@ -164,8 +219,8 @@ downloaded or installed without your click, and "No" is remembered for a week. S
   in mm when asked, or set `USE_ODOO_SHEET = true` with a BOM sheet line.
 - Part Number: set it in the component Properties. Fusion defaults it to the component name, so the add-in
   asks and writes the Odoo number when the Part Number equals the name.
-- "LaserCAM session failed" - wrong `LC_PID`/`LC_KEY`, or the plan is not Basic/Pro.
-- `/api/quote` 409 - the account has no technology database yet: open LaserCAM once while logged in.
+- "RouteFab session failed" - wrong `LC_PID`/`LC_KEY`, or the plan is not Basic/Pro.
+- `/api/quote` 409 - the account has no technology database yet: open RouteFab once while logged in.
 - `/api/quote` 404 - the server does not have build 122 yet.
 - "Odoo ... -> 401/403" - API key or access rights (the user must be able to see products).
 - The add-in does not appear - the folder name and the file names must all be `LaserCAM`
@@ -176,6 +231,6 @@ downloaded or installed without your click, and "No" is remembered for a week. S
 
 ## Attachments and progress (1.0.3)
 
-Right after the LaserCAM job is created the add-in uploads the Fusion archive (.f3d) and a STEP export of the sent
+Right after the RouteFab job is created the add-in uploads the Fusion archive (.f3d) and a STEP export of the sent
 component to the Odoo product (settings `ATTACH_CAD`, `ATTACH_STEP`, on by default). Same-name attachments are
-replaced. A Fusion progress dialog shows every step (flat pattern, Odoo lookup, DXF, LaserCAM job, uploads).
+replaced. A Fusion progress dialog shows every step (flat pattern, Odoo lookup, DXF, RouteFab job, uploads).

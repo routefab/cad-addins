@@ -27,6 +27,14 @@ if errorlevel 1 (
 )
 "%OUT%\settings-test.exe"
 if errorlevel 1 set FAILED=1
+rem The SolidWorks release of a file as the vault keeps it with every revision.
+"%CSC%" /nologo /target:exe /out:"%OUT%\swver-test.exe" /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Security.dll src\Vault.cs src\VaultAdmin.cs src\SwFileVersion.cs test\SwFileVersionTest.cs
+if errorlevel 1 (
+  echo TEST BUILD FAILED
+  exit /b 1
+)
+"%OUT%\swver-test.exe"
+if errorlevel 1 set FAILED=1
 rem The progress window: shows a small window on the screen for a few seconds.
 "%CSC%" /nologo /target:exe /out:"%OUT%\progress-test.exe" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll src\ProgressForm.cs src\Branding.cs test\ProgressFormTest.cs
 if errorlevel 1 (
@@ -35,4 +43,22 @@ if errorlevel 1 (
 )
 "%OUT%\progress-test.exe"
 if errorlevel 1 set FAILED=1
+rem The vault rules (src\Vault.cs): the same scenarios are run through this code, the LaserCAM command line tool and the
+rem Fusion add-in, and what each answers and leaves on the disk is compared. Needs node and python, and the LaserCAM
+rem pdm folder next to the add-ins; skipped with a note where those are not there.
+set CONF=%~dp0..\..\pdm\test\conformance.test.mjs
+where node >nul 2>nul
+if errorlevel 1 (
+  echo SKIPPED  vault rules: node is not installed
+) else if not exist "%CONF%" (
+  echo SKIPPED  vault rules: the comparison test is not in this copy
+) else (
+  node --test "%CONF%" >"%OUT%\vault-conformance.txt" 2>&1
+  if errorlevel 1 (
+    type "%OUT%\vault-conformance.txt"
+    set FAILED=1
+  ) else (
+    echo PASS  vault rules: the same in the command line tool, the Fusion add-in and this add-in
+  )
+)
 exit /b %FAILED%

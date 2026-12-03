@@ -1,4 +1,4 @@
-// LaserCAM SolidWorks add-in: "Send to LaserCAM" + "Settings" buttons (CommandManager tab + menu).
+// LaserCAM SolidWorks add-in: "Send to RouteFab" + "Settings" buttons (CommandManager tab + menu).
 // Works with SolidWorks 2016 and newer (compiled against the 2016 interop assemblies with embedded types).
 using System;
 using System.IO;
@@ -16,18 +16,23 @@ namespace LaserCAM.SolidWorks
     [ClassInterface(ClassInterfaceType.AutoDispatch)]   // SolidWorks resolves the button callbacks by name through IDispatch
     public class AddIn : ISwAddin
     {
-        public const string Title = "LaserCAM";
-        public const string Description = "LaserCAM: send the sheet metal flat pattern to LaserCAM and Odoo";
+        public const string Title = "RouteFab";
+        /// <summary>The earlier name of the tab: removed when found, so no empty tab is left behind.</summary>
+        const string OldTitle = "LaserCAM";
+        public const string Description = "UCASE RouteFab: from the CAD model to nesting and Odoo; the vault";
 
         const int CMD_GROUP_ID = 7391;      // unique per add-in
         const int CMD_SEND = 0;
         const int CMD_SETTINGS = 1;
         const int CMD_READ = 2;
+        const int CMD_VAULT = 3;
 
         ISldWorks _sw;
         int _cookie;
         ICommandManager _cmdMgr;
         ICommandGroup _cmdGroup;
+        ITaskpaneView _taskpane;     // the vault window (VaultPane) in the SolidWorks task pane
+        VaultPane _pane;
 
         // ---------------- ISwAddin ----------------
         public bool ConnectToSW(object ThisSW, int Cookie)
@@ -45,19 +50,26 @@ namespace LaserCAM.SolidWorks
                 _cmdMgr = _sw.GetCommandManager(_cookie);
                 step = "AddCommands";
                 AddCommands();
+                // The vault window is there from the start for someone who uses a vault; otherwise the "Vault" button makes it.
+                step = "vault window";
+                try { if (VaultFeature.Installed && (Settings.Load().PDM_VAULT ?? "").Trim() != "") ShowVaultPane(false); }
+                catch (Exception ex) { Log.Write("vault window: not shown at start: " + ex.Message); }
                 Log.Write("ConnectToSW: ok");
                 return true;
             }
             catch (Exception ex)
             {
                 Log.Write("ConnectToSW FAILED at " + step + ": " + ex);
-                MessageBox.Show("LaserCAM add-in failed to load at step '" + step + "':\n" + ex.GetType().Name + ": " + ex.Message + "\n\n" + ex.StackTrace + "\n\nLog: " + Log.Path, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("The RouteFab add-in failed to load at step '" + step + "':\n" + ex.GetType().Name + ": " + ex.Message + "\n\n" + ex.StackTrace + "\n\nLog: " + Log.Path, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
         }
 
         public bool DisconnectFromSW()
         {
+            try { if (_taskpane != null) _taskpane.DeleteView(); } catch { }
+            if (_taskpane != null) { try { Marshal.ReleaseComObject(_taskpane); } catch { } _taskpane = null; }
+            if (_pane != null) { try { _pane.Dispose(); } catch { } _pane = null; }
             try { if (_cmdMgr != null) _cmdMgr.RemoveCommandGroup(CMD_GROUP_ID); } catch { }
             if (_cmdGroup != null) { Marshal.ReleaseComObject(_cmdGroup); _cmdGroup = null; }
             if (_cmdMgr != null) { Marshal.ReleaseComObject(_cmdMgr); _cmdMgr = null; }
@@ -72,7 +84,7 @@ namespace LaserCAM.SolidWorks
         {
             int errors = 0;
             Log.Write("CreateCommandGroup2");
-            _cmdGroup = _cmdMgr.CreateCommandGroup2(CMD_GROUP_ID, Title, "LaserCAM tools", "LaserCAM", -1, true, ref errors);
+            _cmdGroup = _cmdMgr.CreateCommandGroup2(CMD_GROUP_ID, Title, "RouteFab tools", "RouteFab", -1, true, ref errors);
             Log.Write("CreateCommandGroup2 -> " + (_cmdGroup == null ? "null" : "ok") + " errors=" + errors);
             string dir = Path.GetDirectoryName(typeof(AddIn).Assembly.Location) ?? "";
             string icons = Path.Combine(dir, "icons");
@@ -90,34 +102,38 @@ namespace LaserCAM.SolidWorks
 
             Log.Write("icons set");
             int menuToolbar = (int)(swCommandItemType_e.swMenuItem | swCommandItemType_e.swToolbarItem);
-            int idxSend = _cmdGroup.AddCommandItem2("Send to LaserCAM", -1, "Export the flat pattern and send it to LaserCAM and Odoo", "Send to LaserCAM", 0, "OnSendToOdoo", "OnEnableSend", CMD_SEND, menuToolbar);
-            int idxSettings = _cmdGroup.AddCommandItem2("Settings...", -1, "LaserCAM settings (keys, Odoo, sheet defaults)", "Settings", 1, "OnSettings", "OnEnableAlways", CMD_SETTINGS, menuToolbar);
+            int idxSend = _cmdGroup.AddCommandItem2("Send to RouteFab", -1, "Export the flat pattern and send it to RouteFab and Odoo", "Send to RouteFab", 0, "OnSendToOdoo", "OnEnableSend", CMD_SEND, menuToolbar);
+            int idxSettings = _cmdGroup.AddCommandItem2("Settings...", -1, "RouteFab settings (keys, Odoo, sheet defaults)", "Settings", 1, "OnSettings", "OnEnableAlways", CMD_SETTINGS, menuToolbar);
+            // The vault is a part of the setup a person may leave out: then there is no button for it.
+            int idxVault = !VaultFeature.Installed ? -1 : _cmdGroup.AddCommandItem2("Vault", -1, "The shared vault: open a part or an assembly, take ownership, check your changes in as the next revision", "Vault", 2, "OnVault", "OnEnableAlways", CMD_VAULT, menuToolbar);
             // "Read data...": what SolidWorks knows exactly (threads, countersinks, every bend, welds, properties, assembly
-            // tree) into a JSON file. Hidden unless the setting SHOW_READ_DATA is on (owner 2026-11-20: "the button looks
-            // unnecessary - hide it"): every send carries the same data, and a copy of the last one is kept next to the log.
+            // tree) into a JSON file. Hidden unless the setting SHOW_READ_DATA is on:
+            // every send carries the same data, and a copy of the last one is kept next to the log.
             bool showRead = false;
             try { showRead = Settings.Load().SHOW_READ_DATA; } catch { showRead = false; }
             int idxRead = showRead
                 ? _cmdGroup.AddCommandItem2("Read data...", -1, "Save the exact part / assembly data (threads, bends, holes, properties, tree) to a file", "Read data", 0, "OnReadData", "OnEnableRead", CMD_READ, menuToolbar)
                 : -1;
-            Log.Write("items added" + (showRead ? " (with Read data)" : ""));
+            Log.Write("items added" + (showRead ? " (with Read data)" : "") + (idxVault < 0 ? " (the vault is not installed)" : ""));
             _cmdGroup.HasToolbar = true;
             _cmdGroup.HasMenu = true;
             _cmdGroup.Activate();
             Log.Write("group activated");
 
             // CommandManager tab "LaserCAM": all buttons in part and assembly documents.
-            // In an assembly "Send to LaserCAM" sends the whole assembly in one step (AssemblySend.cs).
-            int[] modelItems = showRead ? new[] { idxSend, idxRead, idxSettings } : new[] { idxSend, idxSettings };
+            // In an assembly "Send to RouteFab" sends the whole assembly in one step (AssemblySend.cs).
+            int[] modelItems = Array.FindAll(new[] { idxSend, idxVault, idxRead, idxSettings }, i => i >= 0);
             AddTab((int)swDocumentTypes_e.swDocPART, modelItems);
             AddTab((int)swDocumentTypes_e.swDocASSEMBLY, modelItems);
-            // In a drawing "Send to LaserCAM" sends the part or the assembly the drawing shows.
-            AddTab((int)swDocumentTypes_e.swDocDRAWING, new[] { idxSend, idxSettings });
+            // In a drawing "Send to RouteFab" sends the part or the assembly the drawing shows.
+            AddTab((int)swDocumentTypes_e.swDocDRAWING, Array.FindAll(new[] { idxSend, idxVault, idxSettings }, i => i >= 0));
         }
 
         void AddTab(int docType, int[] items)
         {
             Log.Write("GetCommandTab " + docType);
+            try { var old = _cmdMgr.GetCommandTab(docType, OldTitle); if (old != null) _cmdMgr.RemoveCommandTab((CommandTab)old); }
+            catch (Exception ex) { Log.Write("the old tab could not be removed: " + ex.Message); }
             ICommandTab tab = _cmdMgr.GetCommandTab(docType, Title);
             if (tab != null)
             {
@@ -149,7 +165,7 @@ namespace LaserCAM.SolidWorks
                 if (string.IsNullOrEmpty(settings.ODOO_API_KEY) && string.IsNullOrEmpty(settings.LC_KEY))
                 {
                     // First use, nothing filled in. With only the LaserCAM key the add-in works without Odoo (Exporter.Run).
-                    MessageBox.Show("Welcome to LaserCAM. Fill in the settings once (stored on this PC only), one of two ways:\n\n1. LaserCAM only (no Odoo): LC_PID and LC_KEY - nesting, weight and time in LaserCAM (Basic plan).\n\n2. With Odoo: ODOO_URL and ODOO_API_KEY; add LC_PID and LC_KEY too for nesting. Sending files straight to Odoo is free.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Welcome to UCASE RouteFab. Fill in the settings once (stored on this PC only), one of two ways:\n\n1. RouteFab only (no Odoo): LC_PID and LC_KEY - nesting, weight and time in RouteFab (Basic plan).\n\n2. With Odoo: ODOO_URL and ODOO_API_KEY; add LC_PID and LC_KEY too for nesting. Sending files straight to Odoo is free.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     using (var f = new SettingsForm(settings))
                     {
                         if (Attention.ShowDialogInFront(f, Attention.MainWindowOf(_sw)) != DialogResult.OK) return;
@@ -196,6 +212,34 @@ namespace LaserCAM.SolidWorks
             }
         }
 
+        /// <summary>The "Vault" button: the vault window in the task pane (made on the first use), brought to the front.</summary>
+        public void OnVault()
+        {
+            try { ShowVaultPane(true); }
+            catch (Exception ex)
+            {
+                Log.Write("vault window: " + ex);
+                MessageBox.Show(ex.Message, Title + " - error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        void ShowVaultPane(bool toFront)
+        {
+            if (_pane == null || _pane.IsDisposed || _taskpane == null)
+            {
+                // the tab has a picture of its own: the task pane wants 16 x 18 and sees through pure white only (icons\make-vault-tab-icon.py)
+                string icon = Path.Combine(Path.GetDirectoryName(typeof(AddIn).Assembly.Location) ?? "", "icons", "vaulttab.bmp");
+                _taskpane = _sw.CreateTaskpaneView2(icon, "RouteFab Vault") as ITaskpaneView;
+                if (_taskpane == null) throw new InvalidOperationException("SolidWorks did not make a task pane tab for the vault.");
+                _pane = new VaultPane(_sw, OnSettings);
+                // shown by its window handle: the panel needs no registration of its own in Windows
+                if (!_taskpane.DisplayWindowFromHandlex64(_pane.Handle.ToInt64())) Log.Write("vault window: DisplayWindowFromHandlex64 returned false");
+                Log.Write("vault window: created");
+            }
+            else _pane.Reload("");
+            if (toFront) _taskpane.ShowView();
+        }
+
         public int OnEnableSend()
         {
             try
@@ -222,7 +266,7 @@ namespace LaserCAM.SolidWorks
                 try { inspector.OdooCodeFrom = Inspector.CodeFromOf(Settings.Load()); } catch { /* without settings the file simply carries no choice */ }
                 string json = inspector.Run(model);
                 string name = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(model.GetTitle() ?? "model"), @"[\\/:*?""<>|]", "_");
-                using (var dlg = new SaveFileDialog { Title = "LaserCAM - save the data file", Filter = "JSON (*.json)|*.json", FileName = "lasercam-data-" + name + ".json", OverwritePrompt = true })
+                using (var dlg = new SaveFileDialog { Title = "RouteFab - save the data file", Filter = "JSON (*.json)|*.json", FileName = "lasercam-data-" + name + ".json", OverwritePrompt = true })
                 {
                     if (dlg.ShowDialog() != DialogResult.OK) return;
                     File.WriteAllText(dlg.FileName, json, new System.Text.UTF8Encoding(false));

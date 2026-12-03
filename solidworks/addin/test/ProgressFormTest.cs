@@ -1,5 +1,5 @@
-// Test of the progress window (src\ProgressForm.cs) without SolidWorks. Owner 2026-11-24: "I cannot move the window,
-// I need to be able to" - the add-in keeps its thread busy during a send, so the window must live on a thread of its own.
+// Test of the progress window (src\ProgressForm.cs) without SolidWorks. The window must be movable at any time:
+// the add-in keeps its thread busy during a send, so the window must live on a thread of its own.
 // Here the calling thread is kept busy (it sleeps, as SolidWorks does inside an export) and the window is checked from
 // outside: it must not be "not responding", and it must follow when it is moved.
 // A small window titled "progress test" shows on the screen for a few seconds while this runs.

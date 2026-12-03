@@ -3,14 +3,19 @@
 ; Components (ticked automatically when the CAD is detected on the PC):
 ;   solidworks  - SolidWorks add-in (2016+): Program Files\LaserCAM\SolidWorks + COM/add-in registry keys (no RegAsm run)
 ;   fusion      - Fusion 360 add-in: %APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM
+;   odooconnector - the Connector (desktop program)
+;   vault       - the vault (documents with revisions, owners, projects) inside the add-ins and the Connector. A part
+;                 of its own: left out, nothing of the vault is shown anywhere. The choice is written
+;                 to HKLM\SOFTWARE\UCASE\RouteFab "Vault" (1 / 0), read by VaultFeature.cs; the Fusion add-in goes by
+;                 its file lcvault.py being there.
 ; Add a new CAD = new component + its files + (if needed) its [Run] line.
 
-#define AppName "LaserCAM CAD add-ins"
-#define AppVersion "1.4.0"
+#define AppName "UCASE RouteFab"
+#define AppVersion "1.16.0"
 #define Publisher "UCASE MB"
 #define AppUrl "https://laser.ucase.eu"
 #define SwDll "LaserCAM.SolidWorks.dll"
-#define SwAsmVersion "1.1.0.0"   ; MUST match solidworks/addin/src/AssemblyInfo.cs (AssemblyVersion)
+#define SwAsmVersion "1.11.1.0"   ; MUST match solidworks/addin/src/AssemblyInfo.cs (AssemblyVersion)
 #define SwGuid "{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"
 
 [Setup]
@@ -25,19 +30,19 @@ DefaultDirName={autopf}\LaserCAM
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 OutputDir=Output
-OutputBaseFilename=LaserCAM-Setup-{#AppVersion}
-; zip + no solid archive: a solid LZMA blob looks like packed/obfuscated code to ML heuristics
-; (VirusTotal 4/71 'BehavesLike.Win32.ObfuscatedPoly', 2026-10-16). Plain deflate reads as an ordinary installer.
+OutputBaseFilename=UCASE-RouteFab-Setup-{#AppVersion}
+; zip + no solid archive: a solid LZMA blob looks like packed/obfuscated code to antivirus heuristics.
+; Plain deflate reads as an ordinary installer.
 Compression=lzma2
 SolidCompression=yes
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany={#Publisher}
-VersionInfoProductName=LaserCAM
-VersionInfoDescription=LaserCAM CAD add-ins setup
+VersionInfoProductName=UCASE RouteFab
+VersionInfoDescription=UCASE RouteFab setup (CAD add-ins, Connector)
 VersionInfoCopyright=UCASE MB
 VersionInfoProductVersion={#AppVersion}
 AppContact=info@ucase.eu
-AppComments=LaserCAM add-ins for SolidWorks and Fusion 360, Odoo Connector
+AppComments=UCASE RouteFab: add-ins for SolidWorks and Fusion 360, the Connector (Odoo), the vault (optional)
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
@@ -60,12 +65,13 @@ UsedUserAreasWarning=no
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Types]
-Name: "custom"; Description: "Choose the CAD add-ins to install"; Flags: iscustom
+Name: "custom"; Description: "Choose what to install"; Flags: iscustom
 
 [Components]
 Name: "solidworks"; Description: "SolidWorks add-in (2016 and newer)"; Types: custom; Flags: checkablealone
 Name: "fusion"; Description: "Fusion 360 add-in"; Types: custom; Flags: checkablealone
-Name: "odooconnector"; Description: "Odoo Connector (Odoo Enterprise / Online, no module) - nest bills of materials"; Types: custom; Flags: checkablealone
+Name: "odooconnector"; Description: "Connector - Odoo bills of materials to nesting (Odoo Enterprise / Online, no module)"; Types: custom; Flags: checkablealone
+Name: "vault"; Description: "Vault - documents with revisions, owners and projects, in a shared folder (inside the add-ins; administered in the Connector)"; Flags: checkablealone
 
 [Files]
 Source: "..\branding\ucase.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -79,20 +85,25 @@ Source: "..\odoo-connector\bin\LaserCAM.OdooConnector.exe"; DestDir: "{app}\Odoo
 Source: "..\odoo-connector\README.md"; DestDir: "{app}\OdooConnector"; Components: odooconnector; Flags: ignoreversion
 ; --- Fusion 360 (per-user add-in folder) ---
 Source: "..\fusion\LaserCAM\LaserCAM.py"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion; Flags: ignoreversion
+Source: "..\fusion\LaserCAM\lcvault.py"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion and vault; Flags: ignoreversion
+Source: "..\fusion\LaserCAM\vault.html"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion and vault; Flags: ignoreversion
 Source: "..\fusion\LaserCAM\LaserCAM.manifest"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion; Flags: ignoreversion
 Source: "..\fusion\LaserCAM\resources\*"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM\resources"; Components: fusion; Flags: ignoreversion recursesubdirs
 Source: "..\fusion\README.md"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\LaserCAM Odoo Connector"; Filename: "{app}\OdooConnector\LaserCAM.OdooConnector.exe"; Components: odooconnector
-Name: "{autodesktop}\LaserCAM Odoo Connector"; Filename: "{app}\OdooConnector\LaserCAM.OdooConnector.exe"; Components: odooconnector; Tasks: desktopicon
+Name: "{autoprograms}\UCASE RouteFab Connector"; Filename: "{app}\OdooConnector\LaserCAM.OdooConnector.exe"; Components: odooconnector
+Name: "{autodesktop}\UCASE RouteFab Connector"; Filename: "{app}\OdooConnector\LaserCAM.OdooConnector.exe"; Components: odooconnector; Tasks: desktopicon
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut for the Odoo Connector"; Components: odooconnector
+Name: "desktopicon"; Description: "Create a desktop shortcut for the Connector"; Components: odooconnector
 
 [Registry]
+; --- the vault: installed or left out (read by VaultFeature.cs in the SolidWorks add-in and in the Connector) ---
+Root: HKLM; Subkey: "SOFTWARE\UCASE\RouteFab"; ValueType: dword; ValueName: "Vault"; ValueData: 1; Components: vault; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKLM; Subkey: "SOFTWARE\UCASE\RouteFab"; ValueType: dword; ValueName: "Vault"; ValueData: 0; Components: not vault; Flags: uninsdeletevalue uninsdeletekeyifempty
 ; --- SolidWorks add-in COM registration, written directly (no RegAsm.exe run: executing a system exe with
-;     /codebase from an installer is a classic heuristic trigger - VirusTotal 2026-10-16). Same keys RegAsm writes. ---
+;     /codebase from an installer is a classic heuristic trigger). Same keys RegAsm writes. ---
 Root: HKCR; Subkey: "CLSID\{#SwGuid}"; ValueType: string; ValueName: ""; ValueData: "LaserCAM.SolidWorks.AddIn"; Components: solidworks; Flags: uninsdeletekey
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "mscoree.dll"; Components: solidworks
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Both"; Components: solidworks
@@ -109,12 +120,20 @@ Root: HKCR; Subkey: "CLSID\{#SwGuid}\Implemented Categories\{{62C8FE65-4EBB-45e7
 Root: HKCR; Subkey: "LaserCAM.SolidWorks.AddIn"; ValueType: string; ValueName: ""; ValueData: "LaserCAM.SolidWorks.AddIn"; Components: solidworks; Flags: uninsdeletekey
 Root: HKCR; Subkey: "LaserCAM.SolidWorks.AddIn\CLSID"; ValueType: string; ValueName: ""; ValueData: "{#SwGuid}"; Components: solidworks
 Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{#SwGuid}"; ValueType: dword; ValueName: ""; ValueData: 1; Components: solidworks; Flags: uninsdeletekey
-Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{#SwGuid}"; ValueType: string; ValueName: "Title"; ValueData: "LaserCAM"; Components: solidworks
-Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{#SwGuid}"; ValueType: string; ValueName: "Description"; ValueData: "LaserCAM: send the sheet metal flat pattern to LaserCAM and Odoo"; Components: solidworks
+Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{#SwGuid}"; ValueType: string; ValueName: "Title"; ValueData: "RouteFab"; Components: solidworks
+Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{#SwGuid}"; ValueType: string; ValueName: "Description"; ValueData: "UCASE RouteFab: from the CAD model to nesting and Odoo; the vault"; Components: solidworks
 Root: HKCU; Subkey: "Software\SolidWorks\AddInsStartup\{#SwGuid}"; ValueType: dword; ValueName: ""; ValueData: 1; Components: solidworks; Flags: uninsdeletekey
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"
+
+[InstallDelete]
+; the vault left out of a setup that had it before: its Fusion files go (the add-in goes by lcvault.py being there)
+Type: files; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM\lcvault.py"; Components: fusion and not vault
+Type: files; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM\vault.html"; Components: fusion and not vault
+; the shortcuts under the name the Connector had earlier
+Type: files; Name: "{autoprograms}\LaserCAM Odoo Connector.lnk"
+Type: files; Name: "{autodesktop}\LaserCAM Odoo Connector.lnk"
 
 [Code]
 function SolidWorksInstalled(): Boolean;
@@ -134,6 +153,39 @@ begin
   Result := (FindWindowByClassName('SldWorks_MainFrame') <> 0) or (FindWindowByWindowName('SOLIDWORKS') <> 0);
 end;
 
+// Is the vault's folder set in that settings file of an add-in?
+function SettingsNameVault(const FileName: String): Boolean;
+var
+  raw: AnsiString;
+  s: String;
+  p: Integer;
+begin
+  Result := False;
+  if not FileExists(FileName) then Exit;
+  if not LoadStringFromFile(FileName, raw) then Exit;
+  s := String(raw);
+  p := Pos('"PDM_VAULT"', s);
+  if p = 0 then Exit;
+  p := p + Length('"PDM_VAULT"');
+  while (p <= Length(s)) and ((s[p] = ' ') or (s[p] = ':')) do p := p + 1;
+  Result := (p < Length(s)) and (s[p] = '"') and (s[p + 1] <> '"');
+end;
+
+// The vault is ticked for someone who has it: an earlier setup installed it, or (a setup from before the vault was a
+// part of its own) an add-in on this PC has a vault folder set. An earlier setup that left it out keeps it out.
+function VaultWanted(): Boolean;
+var
+  v: Cardinal;
+begin
+  if RegQueryDWordValue(HKLM, 'SOFTWARE\UCASE\RouteFab', 'Vault', v) then
+  begin
+    Result := v <> 0;
+    Exit;
+  end;
+  Result := SettingsNameVault(ExpandConstant('{userappdata}\LaserCAM\solidworks-settings.json'))
+         or SettingsNameVault(ExpandConstant('{userappdata}\LaserCAM\fusion-settings.json'));
+end;
+
 procedure InitializeWizard();
 var
   sel: String;
@@ -145,6 +197,7 @@ begin
   // Odoo Connector is useful on every PC with Odoo access - ticked by default.
   if sel <> '' then sel := sel + ',';
   sel := sel + 'odooconnector';
+  if VaultWanted() then sel := sel + ',vault' else sel := sel + ',!vault';
   WizardSelectComponents(sel);
 end;
 

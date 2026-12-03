@@ -37,6 +37,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "..\LaserCAM\LaserCAM.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LaserCAM\lcvault.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LaserCAM\vault.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LaserCAM\LaserCAM.manifest"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LaserCAM\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion

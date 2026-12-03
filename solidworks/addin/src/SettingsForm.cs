@@ -15,10 +15,10 @@ namespace LaserCAM.SolidWorks
         static readonly string[] Secret = { "LC_KEY", "ODOO_API_KEY" };
         static readonly Dictionary<string, string> Help = new Dictionary<string, string>
         {
-            { "LC_API", "LaserCAM server API" },
-            { "LC_APP_URL", "LaserCAM address to open; empty = the usual one" },
-            { "LC_PID", "Odoo contact id (res.partner) with the LaserCAM plan" },
-            { "LC_KEY", "LaserCAM key from that contact" },
+            { "LC_API", "RouteFab server API" },
+            { "LC_APP_URL", "RouteFab address to open; empty = the usual one" },
+            { "LC_PID", "Odoo contact id (res.partner) with the RouteFab plan" },
+            { "LC_KEY", "RouteFab key from that contact" },
             { "ODOO_URL", "Your Odoo address" },
             { "ODOO_API_KEY", "Odoo user API key (My Profile -> Account Security)" },
             { "ODOO_DB", "Database name; empty for Odoo Online" },
@@ -32,7 +32,9 @@ namespace LaserCAM.SolidWorks
             { "ATTACH_STEP", "Send dialog default: STEP export" },
             { "ATTACH_PDF", "Send dialog default: drawing (<part>.SLDDRW) as PDF" },
             { "ATTACH_CAD", "Send dialog default: the part file (.SLDPRT)" },
-            { "EXPORT_STEP", "Assembly: export a STEP of every sheet metal part and send it to LaserCAM" },
+            { "EXPORT_STEP", "Assembly: export a STEP of every sheet metal part and send it to RouteFab" },
+            { "PDM_VAULT", "Vault folder (shared; parts and assemblies with revisions and owners); empty = no vault" },
+            { "PDM_WORKDIR", "Working folder: copies of files opened from the vault; empty = Documents\\LaserCAM Vault" },
             { "DEFAULT_GAS", "O2 / N2 / air (LC_Gas part property overrides)" },
             { "SHEET_W", "Default sheet width, mm" },
             { "SHEET_H", "Default sheet height, mm" },
@@ -40,8 +42,8 @@ namespace LaserCAM.SolidWorks
             { "SPACING", "Part spacing, mm" },
             { "PRICE_PER_KG", "Material price EUR/kg for the quote" },
             { "QUANTITY", "Quantity for the quote" },
-            { "OPEN_APP", "Open LaserCAM in the browser (off = silent quote)" },
-            { "SEND_ODOO_FROM_APP", "LaserCAM 'Save to Odoo' writes to Odoo itself" },
+            { "OPEN_APP", "Open RouteFab in the browser (off = silent quote)" },
+            { "SEND_ODOO_FROM_APP", "RouteFab 'Save to Odoo' writes to Odoo itself" },
             { "WAIT_FOR_RESULT", "Wait for the browser result and copy it into the part" },
             { "APP_WAIT_MIN", "How long to wait for the browser result, minutes" },
             { "CHECK_UPDATES", "Tell me when a newer version is available (asks once a day)" },
@@ -50,14 +52,15 @@ namespace LaserCAM.SolidWorks
 
         public SettingsForm(Settings s)
         {
-            Text = "LaserCAM settings";
+            Text = "RouteFab settings";
             if (Branding.AppIcon != null) Icon = Branding.AppIcon;
-            // An ordinary window: it can be dragged by its edges, made small or maximised (owner 2026-11-20: "I need a
-            // normally controllable window"). The settings scroll, Save and Cancel stay at the bottom.
+            // An ordinary window: it can be dragged by its edges, made small or maximised.
+            // The settings scroll, Save and Cancel stay at the bottom.
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true; MinimizeBox = false;
             MinimumSize = new Size(420, 260);
             StartPosition = FormStartPosition.CenterParent;
+            WindowPlace.Remember(this, "settings");   // it opens where it was left
             AutoScaleMode = AutoScaleMode.Font;
             Font = SystemFonts.MessageBoxFont;
 
@@ -69,12 +72,13 @@ namespace LaserCAM.SolidWorks
             foreach (var f in typeof(Settings).GetFields())
             {
                 if (!f.IsPublic || f.IsStatic) continue;
+                if (f.Name.StartsWith("PDM_") && !VaultFeature.Installed) continue;   // the vault was left out of the setup
                 object v = f.GetValue(s);
                 Control c;
                 if (f.FieldType == typeof(bool)) c = new CheckBox { Checked = (bool)v, AutoSize = true };
                 else if (f.Name == "ODOO_NUMBER_FROM")
                 {
-                    // A choice from a list, not free text (owner 2026-11-24): file name, title or the custom property.
+                    // A choice from a list, not free text: file name, title or the custom property.
                     var list = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
                     foreach (string[] source in Settings.NumberSources) list.Items.Add(source[1]);
                     list.SelectedIndex = Math.Max(0, Array.FindIndex(Settings.NumberSources, x => x[0] == s.NumberFrom));
@@ -93,8 +97,28 @@ namespace LaserCAM.SolidWorks
                     c = tb;
                 }
                 _inputs[f.Name] = c;
+                Control cell = c;
+                if (f.Name == "PDM_VAULT" || f.Name == "PDM_WORKDIR")
+                {
+                    // A folder is picked, not typed: where the vault is and where the working copies go
+                    // is set in the settings.
+                    var folder = (TextBox)c;
+                    folder.Width = 216;
+                    var pick = new Button { Text = "...", Width = 30, Height = folder.Height + 2, Margin = new Padding(2, 2, 0, 0) };
+                    pick.Click += delegate
+                    {
+                        using (var d = new FolderBrowserDialog { ShowNewFolderButton = true })
+                        {
+                            try { if (System.IO.Directory.Exists(folder.Text.Trim())) d.SelectedPath = folder.Text.Trim(); } catch { }
+                            if (d.ShowDialog(this) == DialogResult.OK) folder.Text = d.SelectedPath;
+                        }
+                    };
+                    var both = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+                    both.Controls.Add(folder); both.Controls.Add(pick);
+                    cell = both;
+                }
                 grid.Controls.Add(new Label { Text = f.Name, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 3, 3) }, 0, row);
-                grid.Controls.Add(c, 1, row);
+                grid.Controls.Add(cell, 1, row);
                 string help; Help.TryGetValue(f.Name, out help);
                 grid.Controls.Add(new Label { Text = help ?? "", AutoSize = true, ForeColor = SystemColors.GrayText, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 3, 3) }, 2, row);
                 row++;
@@ -107,8 +131,8 @@ namespace LaserCAM.SolidWorks
             ok.Click += (o, e) => Result = Read(s);
             buttons.Controls.Add(cancel); buttons.Controls.Add(ok);
             var path = new Label { Text = "File: " + Settings.Path, Dock = DockStyle.Bottom, ForeColor = SystemColors.GrayText, Padding = new Padding(10, 0, 0, 0), Height = 20 };
-            // The settings scroll inside their own area, Save and Cancel stay at the bottom of the window (owner 2026-11-20:
-            // with one more setting the window became taller than the screen and Save could not be reached).
+            // The settings scroll inside their own area, Save and Cancel stay at the bottom of the window:
+            // otherwise a window taller than the screen leaves Save out of reach.
             var body = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
             body.Controls.Add(grid);
             Controls.Add(body); Controls.Add(path); Controls.Add(buttons);

@@ -89,7 +89,7 @@ namespace LaserCAM.SolidWorks
             {
                 Put(d, "material", () => { string db; string name = part.GetMaterialPropertyName2("", out db); return new Dictionary<string, object> { { "name", name }, { "database", db } }; });
                 // The material can differ per configuration (the real one is in the bent configuration the assembly uses;
-                // the flat-pattern configuration often keeps an old one - owner 2026-11-17). LaserCAM decides which to take.
+                // the flat-pattern configuration often keeps an old one). LaserCAM decides which to take.
                 Put(d, "materialByConfiguration", () =>
                 {
                     var all = new Dictionary<string, object>();
@@ -273,6 +273,10 @@ namespace LaserCAM.SolidWorks
                 Put(d, "hidden", () => c.IsHidden(false));
                 Put(d, "virtual", () => c.IsVirtual);
                 Put(d, "envelope", () => c.IsEnvelope());
+                // Where the component sits in the top assembly (SolidWorks MathTransform: 9 rotation numbers, 3 of
+                // translation in metres, scale, 3 unused). A hidden component is not written into the STEP file of
+                // the assembly; with its place known, the vault puts it back there (pdm/step-complete.mjs).
+                Put(d, "transform", () => { var t = c.Transform2 as IMathTransform; return t == null ? null : t.ArrayData as double[]; });
                 list.Add(d);
 
                 // Each referenced file once: its own properties and features (only when the component is loaded).

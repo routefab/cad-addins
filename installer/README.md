@@ -1,4 +1,4 @@
-# LaserCAM CAD add-ins - one installer
+# RouteFab CAD add-ins - one installer
 
 `LaserCAM-Setup.iss` builds **`Output\LaserCAM-Setup-<version>.exe`**: a single setup for every supported CAD.
 It detects the CADs on the PC and pre-ticks their add-ins; the user clicks Next, Install, done.
@@ -9,7 +9,7 @@ It detects the CADs on the PC and pre-ticks their add-ins; the user clicks Next,
 | fusion      | `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM\`            | nothing (loads at next Fusion start) |
 | odooconnector | `Program Files\LaserCAM\OdooConnector\LaserCAM.OdooConnector.exe` + Start menu / desktop shortcut (Odoo Enterprise / Online: nest BOMs without the Odoo module) | nothing (ticked by default) |
 
-One entry in Programs and Features ("LaserCAM CAD add-ins"), one uninstall. Re-running a newer setup upgrades
+One entry in Programs and Features ("RouteFab CAD add-ins"), one uninstall. Re-running a newer setup upgrades
 in place. The older single-CAD setups (LaserCAM-SolidWorks-Setup, LaserCAM-Fusion-Setup) are removed
 automatically on first run.
 

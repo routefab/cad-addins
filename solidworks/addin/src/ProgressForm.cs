@@ -1,7 +1,7 @@
 // Small progress window: the user sees what the add-in is doing (export, Odoo, LaserCAM, uploads) instead of waiting
 // blindly until the browser opens.
 //
-// The window lives on its OWN thread (owner 2026-11-24: "I cannot move the window, I need to be able to"): the add-in
+// The window lives on its OWN thread, so that it can be moved at any time: the add-in
 // works on the SolidWorks thread, and a window of that thread only reacts between two steps - it could not be dragged
 // while a flat pattern or a STEP was being exported. With its own thread it is moved by its title bar at any moment.
 // The callers keep the same calls as before (Step, Hide, Visible, Bounds, Dispose).
@@ -24,12 +24,13 @@ namespace LaserCAM.SolidWorks
         Rectangle _bounds = Rectangle.Empty;
         /// Where the user left the window: the next one opens there (until SolidWorks is closed).
         static Point? _lastLocation;
+        static bool _placeMoved;
 
         public ProgressForm(string title) { _title = title; }
 
         /// The SolidWorks main window. When set, this window keeps itself above SolidWorks (not above other programs):
         /// part and drawing windows that open for the export bring SolidWorks to the front and would otherwise cover the
-        /// progress line (user 2026-11-18: "I want to see the bar while it exports").
+        /// progress line.
         public IWin32Window StayAbove;
 
         public bool Visible { get { return _visible; } }
@@ -60,6 +61,7 @@ namespace LaserCAM.SolidWorks
         public void Dispose()
         {
             _visible = false;
+            if (_placeMoved) { _placeMoved = false; WindowPlace.Save(); }
             Post(w => { w.Close(); Application.ExitThread(); });
         }
 
@@ -80,7 +82,7 @@ namespace LaserCAM.SolidWorks
                 catch { _ready.Set(); }
             });
             _thread.IsBackground = true;   // never keeps SolidWorks alive
-            _thread.Name = "LaserCAM progress";
+            _thread.Name = "RouteFab progress";
             _thread.SetApartmentState(ApartmentState.STA);
             _thread.Start();
             _ready.WaitOne(5000);
@@ -97,7 +99,7 @@ namespace LaserCAM.SolidWorks
         void Track(Rectangle bounds, bool moved)
         {
             lock (_gate) _bounds = bounds;
-            if (moved) _lastLocation = bounds.Location;
+            if (moved) { _lastLocation = bounds.Location; WindowPlace.Set("progress", bounds.Location); _placeMoved = true; }
         }
 
         sealed class Window : Form
@@ -126,11 +128,11 @@ namespace LaserCAM.SolidWorks
                 FormBorderStyle = FormBorderStyle.FixedDialog;
                 ControlBox = false; MinimizeBox = false; MaximizeBox = false; ShowInTaskbar = false;
                 StartPosition = FormStartPosition.Manual;
-                // Not TopMost: it would cover SolidWorks' own dialogs and our message boxes (user 2026-10-15).
+                // Not TopMost: it would cover SolidWorks' own dialogs and our message boxes.
                 TopMost = false;
                 Font = SystemFonts.MessageBoxFont;
                 // Heights follow the font (it grows with the Windows display scale); the window is sized by its inside,
-                // so the title bar never eats the room of the last line (user 2026-11-17: the detail line looked cut off).
+                // so the title bar never eats the room of the last line (otherwise the detail line looks cut off).
                 int line = Font.Height;
                 _text.Height = line + 28;
                 _detail.Height = line + 10;
@@ -138,7 +140,8 @@ namespace LaserCAM.SolidWorks
                 // Where the user left it last time; else the top-right corner of the screen.
                 var wa = Screen.PrimaryScreen.WorkingArea;
                 Point at = new Point(wa.Right - Width - 20, wa.Top + 20);
-                if (_lastLocation.HasValue && OnAScreen(new Rectangle(_lastLocation.Value, Size))) at = _lastLocation.Value;
+                Point? last = _lastLocation ?? WindowPlace.Get("progress");
+                if (last.HasValue && WindowPlace.Usable(new Rectangle(last.Value, Size))) at = last.Value;
                 Location = at;
                 if (Branding.AppIcon != null) Icon = Branding.AppIcon;
                 var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 0) };
@@ -146,12 +149,6 @@ namespace LaserCAM.SolidWorks
                 Controls.Add(panel);
                 _raise.Tick += delegate { Raise(); };
                 Move += delegate { if (_placed) _host.Track(Bounds, true); };
-            }
-
-            static bool OnAScreen(Rectangle r)
-            {
-                foreach (Screen s in Screen.AllScreens) if (s.WorkingArea.IntersectsWith(r)) return true;
-                return false;
             }
 
             public void Set(int percent, string text, string detail)

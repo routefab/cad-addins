@@ -70,7 +70,19 @@ namespace LaserCAM.OdooConnector
                 domain.Add(new object[] { "product_tmpl_id.default_code", "ilike", query.Trim() });
                 domain.Add(new object[] { "product_tmpl_id.name", "ilike", query.Trim() });
             }
-            var boms = o.SearchRead("mrp.bom", domain.ToArray(), new[] { "id", "product_tmpl_id", "product_id", "code" }, limit);
+            return Fill(o, o.SearchRead("mrp.bom", domain.ToArray(), new[] { "id", "product_tmpl_id", "product_id", "code" }, limit));
+        }
+
+        /// The same rows for known BOM ids, in the order given (the nesting BOMs found by walking a whole product).
+        public static List<BomInfo> ByIds(OdooClient o, IList<int> ids)
+        {
+            if (ids.Count == 0) return new List<BomInfo>();
+            var found = Fill(o, o.SearchRead("mrp.bom", new object[] { new object[] { "id", "in", ids.ToArray() } }, new[] { "id", "product_tmpl_id", "product_id", "code" }, ids.Count));
+            return ids.Select(id => found.FirstOrDefault(b => b.Id == id)).Where(b => b != null).ToList();
+        }
+
+        static List<BomInfo> Fill(OdooClient o, List<Dictionary<string, object>> boms)
+        {
             var list = new List<BomInfo>();
             if (boms.Count == 0) return list;
             var tmplIds = boms.Select(b => Json.M2oId(b["product_tmpl_id"])).Where(i => i > 0).Distinct().ToArray();
@@ -115,7 +127,7 @@ namespace LaserCAM.OdooConnector
         }
 
         /// Attachment content as base64. Odoo <= 19: `datas`; Odoo 20 removed it - `raw` comes back as {filename, content, size}.
-        static string AttachmentB64(OdooClient o, int id)
+        internal static string AttachmentB64(OdooClient o, int id)
         {
             try
             {
@@ -141,7 +153,7 @@ namespace LaserCAM.OdooConnector
         /// Files of one BOM (module 5.5 `_bom_files`): from the product (template or variant) AND from the BOM - the newest .dxf,
         /// the newest STEP (.step/.stp) and the drawing PDF of each, tagged with the source. LaserCAM keeps one whole source per part
         /// (its "files on the product / on the BOM" setting) and asks DXF-or-STEP when both are there. Product files first.
-        static List<OdooFile> BomFiles(OdooClient o, BomInfo b)
+        internal static List<OdooFile> BomFiles(OdooClient o, BomInfo b)
         {
             var list = new List<OdooFile>();
             var sources = new[]

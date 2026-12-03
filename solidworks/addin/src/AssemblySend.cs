@@ -1,4 +1,4 @@
-// Send to LaserCAM for an ASSEMBLY: one click sends everything LaserCAM needs -
+// Send to RouteFab for an ASSEMBLY: one click sends everything LaserCAM needs -
 // the assembly data (the same as "Read data...") and a flat pattern DXF of every sheet metal part,
 // made by SolidWorks itself. No files to save or upload by hand.
 // LaserCAM opens with the assembly window; each flat pattern fills its own sheet (parts per sheet, weight, time).
@@ -104,8 +104,8 @@ namespace LaserCAM.SolidWorks
         }
 
         /// <summary>
-        /// The Send dialog for an assembly - the same one a single part gets (owner 2026-11-20: "there must be one path,
-        /// an assembly must be sent like a single part"): what to do, the Odoo product found by the number, the files.
+        /// The Send dialog for an assembly - the same one a single part gets:
+        /// what to do, the Odoo product found by the number, the files.
         /// Returns true when the sending goes on to LaserCAM (the product setup tables follow), false when there is
         /// nothing more to do: cancelled, or the files went straight to the Odoo product.
         /// </summary>
@@ -133,7 +133,7 @@ namespace LaserCAM.SolidWorks
                 }
                 if (pick.Mode == PickMode.Product && !string.IsNullOrEmpty(pick.Code) && pick.Code != number)
                 {
-                    // As with a part (owner 2026-11-23): the Number property is never changed by the add-in - it only
+                    // As with a part: the Number property is never changed by the add-in - it only
                     // says that the number differs. This sending goes to the picked product.
                     TellNumberDiffers(model, number, pick.Code);
                     number = pick.Code;
@@ -141,7 +141,7 @@ namespace LaserCAM.SolidWorks
                 if (action == SendAction.LaserCAM) return true;
 
                 // Files straight to the Odoo product: no nesting, no LaserCAM job.
-                using (var prog = new ProgressForm("LaserCAM - sending " + title))
+                using (var prog = new ProgressForm("RouteFab - sending " + title))
                 {
                     _prog = prog;
                     KeepAbove(prog);
@@ -155,7 +155,7 @@ namespace LaserCAM.SolidWorks
                         if (_tmpl == 0) _tmpl = OdooTemplateOf(pid);
                         string attached = UploadAttachments(model, number, prog, part && pick.SendDxf, pick.SendStep, pick.SendPdf, pick.SendCad);
                         prog.Step(100, "Done.");
-                        Info("Odoo product " + (created ? "CREATED" : "updated") + ": " + number + "\n\nAttached: " + (attached == "" ? "nothing (no file could be exported)" : attached), "LaserCAM -> Odoo");
+                        Info("Odoo product " + (created ? "CREATED" : "updated") + ": " + number + "\n\nAttached: " + (attached == "" ? "nothing (no file could be exported)" : attached), "RouteFab -> Odoo");
                     }
                     finally { prog.Hide(); _prog = null; }
                 }
@@ -172,18 +172,18 @@ namespace LaserCAM.SolidWorks
             if (_useOdoo && !AssemblySendDialog(model)) return;
             if (!LcKeySet)
             {
-                Ask("Sending an assembly needs the LaserCAM key: fill in LC_PID and LC_KEY in the settings (your LaserCAM key from laser.ucase.eu, Basic plan).\n\n"
-                    + "The settings window opens now; after saving, click Send to LaserCAM again.", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Ask("Sending an assembly needs the RouteFab key: fill in LC_PID and LC_KEY in the settings (your RouteFab key from laser.ucase.eu, Basic plan).\n\n"
+                    + "The settings window opens now; after saving, click Send to RouteFab again.", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 using (var f = new SettingsForm(_s)) { if (Attention.ShowDialogInFront(f, MainWindow()) == DialogResult.OK) f.Result.Save(); }
                 return;
             }
-            // With "Send to LaserCAM and Odoo" the Odoo address and key travel with the job, so LaserCAM can create the products in Odoo.
-            using (var prog = new ProgressForm("LaserCAM - sending assembly " + CleanTitle(model.GetTitle())))
+            // With "Send to RouteFab and Odoo" the Odoo address and key travel with the job, so LaserCAM can create the products in Odoo.
+            using (var prog = new ProgressForm("RouteFab - sending assembly " + CleanTitle(model.GetTitle())))
             {
                 _prog = prog;
                 KeepAbove(prog);
                 try { RunAssemblySteps(model, prog); }
-                catch (SendCancelled) { Info("Sending was cancelled. Nothing was sent to LaserCAM."); }
+                catch (SendCancelled) { Info("Sending was cancelled. Nothing was sent to RouteFab."); }
                 finally { prog.Hide(); _prog = null; }
             }
         }
@@ -191,7 +191,7 @@ namespace LaserCAM.SolidWorks
         void RunAssemblySteps(IModelDoc2 model, ProgressForm prog)
         {
             var asm = model as IAssemblyDoc;
-            // A single part goes the same way as an assembly (owner 2026-11-20: "one path"): it is the product and its only
+            // A single part goes the same way as an assembly (one path): it is the product and its only
             // sheet metal part, so it gets the same setup table, coating, bending, STEP and data file in LaserCAM.
             bool single = asm == null;
             if (single && model.GetType() != (int)swDocumentTypes_e.swDocPART) { Err("The active document is not a part or an assembly."); return; }
@@ -201,14 +201,14 @@ namespace LaserCAM.SolidWorks
             if (asm != null) { try { asm.ResolveAllLightWeightComponents(false); } catch { /* nothing lightweight */ } }
             CollectDocs(model, asm);
             WatchModified("before this send started");
-            // 0. Parts whose type could not be told from their shape: the person chooses (owner 2026-11-24). Before the
+            // 0. Parts whose type could not be told from their shape: the person chooses. Before the
             // data is read, so the choice is in the data file.
             ShapeReader.Reset();   // every part is measured again: it may have been edited since the last command
             prog.Step(4, "Recognising the parts...");
             if (!AskPartTypes(model, asm)) throw new SendCancelled();
             string dumpText = new Inspector(_sw) { OdooCodeFrom = Inspector.CodeFromOf(_s) }.Run(model);
             // A copy of what this send read, next to the log: what the hidden "Read data..." button used to give for
-            // troubleshooting (owner 2026-11-20). Only the last send is kept.
+            // troubleshooting. Only the last send is kept.
             try
             {
                 string dir = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "LaserCAM");
@@ -245,8 +245,8 @@ namespace LaserCAM.SolidWorks
                 }
                 else
                 {
-                    // Not cut from sheet (milled, turned, tube...; owner 2026-11-24: "so that everything can be loaded
-                    // from CAD, not only sheet metal"): the part goes without a flat pattern - its data, drawing and
+                    // Not cut from sheet (milled, turned, tube... - everything can be sent
+                    // from CAD, not only sheet metal): the part goes without a flat pattern - its data, drawing and
                     // STEP. Stopped only where a flat pattern was meant but cannot be made: a plate with no material,
                     // a "sheet part" with no thickness - and a standard (Toolbox) part, which is not a product to make.
                     PartShape shape = ShapeReader.Of(model);
@@ -276,7 +276,7 @@ namespace LaserCAM.SolidWorks
                         if (SheetThickness(doc) <= 0)
                         {
                             // Not cut from sheet (milled, turned, tube...): no flat pattern, but its STEP goes along
-                            // (owner 2026-11-24: "every STEP is sent") - except a standard (Toolbox) part and a part
+                            // (every STEP is sent) - except a standard (Toolbox) part and a part
                             // the person said is bought.
                             if (_s.EXPORT_STEP && otherSeen.Add(path) && !IsToolbox(doc) && ShapeReader.Of(doc).Effective != PartShape.Purchased)
                                 others.Add(new SheetPart { Doc = doc, Path = path, Config = c.ReferencedConfiguration ?? "", Comp = c });
@@ -297,9 +297,9 @@ namespace LaserCAM.SolidWorks
                     catch { /* a broken component must not stop the whole assembly */ }
                 }
             }
-            // No sheet metal part at all: the job still goes - the data, the drawings and the STEP files (owner 2026-11-24).
+            // No sheet metal part at all: the job still goes - the data, the drawings and the STEP files.
             if (list.Count == 0) Log.Write("no sheet metal parts: the job goes without flat patterns (" + others.Count + " other part(s) with STEP)");
-            if (list.Count > MaxSheetParts) { Err("This assembly has " + list.Count + " different sheet metal parts; one LaserCAM job takes up to " + MaxSheetParts + ". Send its sub-assemblies separately."); return; }
+            if (list.Count > MaxSheetParts) { Err("This assembly has " + list.Count + " different sheet metal parts; one RouteFab job takes up to " + MaxSheetParts + ". Send its sub-assemblies separately."); return; }
 
             // 2b. The table for the product and its sub-assemblies: product colour and what is coated as a whole.
             _setup = ProductSetup.Load(ProductSetup.DefaultPath);
@@ -325,7 +325,7 @@ namespace LaserCAM.SolidWorks
             else if (!AskAssemblies(CleanTitle(model.GetTitle()), subAssemblies, list)) throw new SendCancelled();
 
             // 3. Flat pattern DXF of every sheet metal part. The part window opens for the export anyway, so the table
-            // of that product is shown over it (owner 2026-11-18); a part that did not change and was answered before
+            // of that product is shown over it; a part that did not change and was answered before
             // is neither opened nor asked.
             string tmp = Path.Combine(Path.GetTempPath(), "lasercam_assembly");
             Directory.CreateDirectory(tmp);
@@ -338,6 +338,22 @@ namespace LaserCAM.SolidWorks
             var stepsSkipped = new List<string>();
             int stepCount = 0, stepReused = 0;
             long stepBytes = 0;
+            // What was exported for which document, for the working folder of the vault (VaultSend.cs): document name ->
+            // kind -> path, the signature of what it was exported from (the key it is kept under; "" = the model is not
+            // trusted as unchanged), and where the SolidWorks file of the document lies.
+            var vaultFiles = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            var vaultSigs = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            var vaultSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var vaultAssemblies = new List<string>();
+            Action<string, string, string, string, string> forVault = (docName, kind, path, sig, source) =>
+            {
+                Dictionary<string, string> f, s;
+                if (!vaultFiles.TryGetValue(docName, out f)) vaultFiles[docName] = f = new Dictionary<string, string>();
+                if (!vaultSigs.TryGetValue(docName, out s)) vaultSigs[docName] = s = new Dictionary<string, string>();
+                f[kind] = path;
+                s[kind] = sig ?? "";
+                if (!vaultSources.ContainsKey(docName) && !string.IsNullOrEmpty(source)) vaultSources[docName] = source;
+            };
             try
             {
             for (int i = 0; i < list.Count; i++)
@@ -376,7 +392,7 @@ namespace LaserCAM.SolidWorks
                     if (exported < 0) throw new SendCancelled();
                 }
                 // No flat pattern (the export failed, or the part is bent without the sheet metal feature): the part is
-                // listed as failed, but its STEP still goes (owner 2026-11-24: "every STEP is sent").
+                // listed as failed, but its STEP still goes (every STEP is sent).
                 bool hasDxf = true;
                 if (dxfStored != "") { dxfPath = dxfStored; dxfReused++; }
                 else if (exported == 0) { failed.Add(id); hasDxf = false; }
@@ -385,13 +401,14 @@ namespace LaserCAM.SolidWorks
                     if (dxfTrusted) ExportCache.Store(_cacheDir, dxfKey, ".dxf", dxfPath);
                     StoreForStateAfterExport(sp, dxfPath, dxfKey);
                 }
+                if (hasDxf) forVault(id, "dxf", dxfPath, dxfKey, sp.Path);
                 if (hasDxf)
                     parts.Add(new Dictionary<string, object>
                     {
                         { "id", id }, { "name", id }, { "dxf", File.ReadAllText(dxfPath, Encoding.UTF8) }, { "quantity", Math.Max(1, sp.Count) },
                         { "thicknessMm", SheetThickness(sp.Doc) }, { "material", material }, { "gas", _s.DEFAULT_GAS },
                     });
-                // 3a. STEP of the part (setting EXPORT_STEP, owner 2026-11-20): it travels to LaserCAM with the job, and
+                // 3a. STEP of the part (setting EXPORT_STEP): it travels to LaserCAM with the job, and
                 // LaserCAM attaches it in Odoo when asked to. Not changed since an earlier send: the stored one is taken.
                 if (_s.EXPORT_STEP)
                 {
@@ -406,6 +423,7 @@ namespace LaserCAM.SolidWorks
                         if (stepPath != "" && stepKey != "") ExportCache.Store(_cacheDir, stepKey, ".step", stepPath);
                     }
                     if (stepPath == "") { stepsSkipped.Add(id); continue; }
+                    forVault(id, "step", stepPath, stepKey, sp.Path);
                     long size = new FileInfo(stepPath).Length;
                     // The server takes up to ~20 MB per STEP and ~90 MB of STEP files in one job.
                     if (size > MaxStepBytes || stepBytes + size > MaxStepsTotalBytes) { stepsSkipped.Add(id + " (too large)"); continue; }
@@ -413,7 +431,7 @@ namespace LaserCAM.SolidWorks
                     steps.Add(new KeyValuePair<string, string>(id + ".step", stepPath));
                 }
             }
-            // 3a2. STEP of every other made part (milled, turned, tube...; owner 2026-11-24: "every STEP is sent"):
+            // 3a2. STEP of every other made part (milled, turned, tube... - every STEP is sent):
             // LaserCAM attaches it to the product of that part in Odoo. The sheet parts went first, so the size limits
             // cut these off first.
             for (int i = 0; i < others.Count; i++)
@@ -432,6 +450,7 @@ namespace LaserCAM.SolidWorks
                     if (stepPath != "" && stepKey != "") ExportCache.Store(_cacheDir, stepKey, ".step", stepPath);
                 }
                 if (stepPath == "") { stepsSkipped.Add(id); continue; }
+                forVault(id, "step", stepPath, stepKey, op.Path);
                 long size = new FileInfo(stepPath).Length;
                 if (size > MaxStepBytes || stepBytes + size > MaxStepsTotalBytes || steps.Count >= MaxSteps) { stepsSkipped.Add(id + " (too large)"); continue; }
                 stepBytes += size;
@@ -483,7 +502,7 @@ namespace LaserCAM.SolidWorks
                 if (pdfStored) pdfReused++;
                 else
                 {
-                    // Which drawing was made again and why: the summary line only gives the count (2026-11-18: "14 of 15").
+                    // Which drawing was made again and why: the summary line only gives the count ("14 of 15").
                     if (!_fresh) Log.Write("drawing exported again: " + stem + (pdfKey == "" ? " (no signature for it)" : !pdfTrusted ? " (its model is not trusted as unchanged)" : " (not in the cache)"));
                     pdfPath = DrawingPdfOf(withDrawing[i], tmp);
                     WatchModified("by the drawing export of " + stem);
@@ -497,14 +516,15 @@ namespace LaserCAM.SolidWorks
                     }
                 }
                 if (pdfPath == "") { drawingsSkipped.Add(stem); continue; }
+                forVault(stem, "pdf", pdfPath, pdfTrusted ? pdfKey : "", withDrawing[i]);
                 byte[] bytes = File.ReadAllBytes(pdfPath);
                 // The server takes up to ~10 MB per drawing and ~18 MB of drawings in one job.
                 if (bytes.Length > MaxDrawingBytes || drawingBytes + bytes.Length > MaxDrawingsTotalBytes) { drawingsSkipped.Add(stem + " (too large)"); continue; }
                 drawingBytes += bytes.Length;
                 drawings.Add(new Dictionary<string, object> { { "name", stem + ".pdf" }, { "b64", Convert.ToBase64String(bytes) } });
             }
-            // 3c. STEP of the assembly itself and of its sub-assemblies (owner 2026-11-20: "the parts were sent, but 17510
-            // itself got no STEP"). Reused while nothing in the assembly changed.
+            // 3c. STEP of the assembly itself and of its sub-assemblies (sending only the parts left the assembly
+            // itself without a STEP). Reused while nothing in the assembly changed.
             if (_s.EXPORT_STEP && !single)
             {
                 var asmPaths = new List<string>();
@@ -544,6 +564,8 @@ namespace LaserCAM.SolidWorks
                         if (stepFile == "") Log.Write("STEP export failed for the assembly " + stem);
                     }
                     if (stepFile == "") { stepsSkipped.Add(stem); continue; }
+                    forVault(stem, "step", stepFile, key, ap);
+                    vaultAssemblies.Add(stem);
                     long size = new FileInfo(stepFile).Length;
                     if (size > MaxStepBytes || stepBytes + size > MaxStepsTotalBytes) { stepsSkipped.Add(stem + " (too large)"); continue; }
                     stepBytes += size;
@@ -585,10 +607,10 @@ namespace LaserCAM.SolidWorks
                 if (_s.ODOO_DB != "") od["db"] = _s.ODOO_DB;
                 body["odoo"] = od;
             }
-            prog.Step(78, "Creating the LaserCAM job (uploading " + parts.Count + " flat patterns, " + drawings.Count + " drawings)...");
+            prog.Step(78, "Creating the RouteFab job (uploading " + parts.Count + " flat patterns, " + drawings.Count + " drawings)...");
             var resp = _lc.Post("/job", body);
             string jobId = Json.Str(resp, "id"), jobUrl = Json.Str(resp, "url");
-            if (jobId == "" || jobUrl == "") { Err("LaserCAM did not return a job id."); return; }
+            if (jobId == "" || jobUrl == "") { Err("RouteFab did not return a job id."); return; }
             // 4b. STEP files are added to the job one by one (they would not fit into the one request next to the drawings),
             // before the browser opens, so LaserCAM sees them from the start. A failed upload does not stop the sending.
             int stepsSent = 0;
@@ -606,19 +628,27 @@ namespace LaserCAM.SolidWorks
                     stepsSkipped.Add(Path.GetFileNameWithoutExtension(steps[i].Key) + " (upload failed)");
                 }
             }
-            prog.Step(90, "Opening LaserCAM in the browser...");
+            prog.Step(90, "Opening RouteFab in the browser...");
             Process.Start(AppUrlOf(jobUrl, jobId));
+            // 5. The vault, when one is set: the exported files are written into the working folder, the newest over the
+            // older ones. The vault itself changes only when the person checks in.
+            string vaultNote = "";
+            if (VaultFeature.Installed && (_s.PDM_VAULT ?? "").Trim() != "" && vaultFiles.Count > 0)
+            {
+                prog.Step(95, "Writing the exported files into the working folder...");
+                vaultNote = PutExportsIntoWork(_s.PDM_VAULT, VaultPane.WorkDir(_s), vaultFiles, vaultAssemblies, dump, vaultSigs, !_fresh, vaultSources);
+            }
             prog.Step(100, "Done.");
             string note = failed.Count > 0
-                ? "\n\nNo flat pattern could be exported for " + failed.Count + " part(s): " + string.Join(", ", failed.ToArray()) + ".\nLaserCAM marks them; their weight stays approximate."
+                ? "\n\nNo flat pattern could be exported for " + failed.Count + " part(s): " + string.Join(", ", failed.ToArray()) + ".\nRouteFab marks them; their weight stays approximate."
                 : "";
             if (drawingsSkipped.Count > 0)
                 note += "\n\nNo PDF could be made for " + drawingsSkipped.Count + " drawing(s): " + string.Join(", ", drawingsSkipped.ToArray()) + ".";
             if (stepsSkipped.Count > 0)
                 note += "\n\nNo STEP could be sent for " + stepsSkipped.Count + " part(s): " + string.Join(", ", stepsSkipped.ToArray()) + ".";
-            Info("LaserCAM opened in the browser with the " + (single ? "part " : "assembly ") + number + ": "
+            Info("RouteFab opened in the browser with the " + (single ? "part " : "assembly ") + number + ": "
                 + (list.Count == 0 ? "no sheet metal parts (nothing to nest), " : parts.Count + " flat pattern(s) of " + list.Count + " sheet metal part(s), ")
-                + drawings.Count + " drawing(s) as PDF" + (_s.EXPORT_STEP ? ", " + stepsSent + " STEP file(s)" : "") + "." + note);
+                + drawings.Count + " drawing(s) as PDF" + (_s.EXPORT_STEP ? ", " + stepsSent + " STEP file(s)" : "") + "." + note + vaultNote);
         }
 
         const long MaxStepBytes = 20L * 1024 * 1024;
@@ -821,7 +851,7 @@ namespace LaserCAM.SolidWorks
         /// <summary>Reads what the reuse needs from the data of this send, before anything is exported. Whether a model
         /// "did not change" is decided from what SolidWorks holds in memory now - its features, sheet metal parameters
         /// (StableSig) and the shape of its bodies - not from file dates or the "modified" mark: SolidWorks sets that
-        /// mark by the export itself, and saving a file changes its date without changing the part (owner 2026-11-18).</summary>
+        /// mark by the export itself, and saving a file changes its date without changing the part.</summary>
         void PrepareReuse(IModelDoc2 model, IAssemblyDoc asm, object dump)
         {
             _sectionSig.Clear(); _modelSig.Clear(); _partData.Clear(); _sigAfterExport.Clear();
@@ -1138,7 +1168,7 @@ namespace LaserCAM.SolidWorks
         }
 
         /// <summary>The first table: the product, its colour and the sub-assemblies. An assembly that holds sheet metal
-        /// parts directly is suggested as coated as a whole (owner 2026-11-18); the product itself only when it has no
+        /// parts directly is suggested as coated as a whole; the product itself only when it has no
         /// such sub-assembly. Answers of an earlier send come back as they were. False = the user cancelled.</summary>
         bool AskAssemblies(string asmName, List<string> subAssemblies, List<SheetPart> list)
         {

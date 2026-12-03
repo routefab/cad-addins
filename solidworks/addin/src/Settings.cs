@@ -11,14 +11,14 @@ namespace LaserCAM.SolidWorks
     public class Settings
     {
         public string LC_API = "https://laser.ucase.eu/api";
-        public string LC_APP_URL = "";         // empty: the LaserCAM address the server returns; set it to open another version, e.g. https://laser.ucase.eu/lasertest/app
+        public string LC_APP_URL = "";         // empty: the LaserCAM address the server returns; set it to open another version of the program
         public string LC_PID = "0";            // Odoo contact id (res.partner) that holds the LaserCAM plan
         public string LC_KEY = "";             // LaserCAM key from that contact
         public string ODOO_URL = "";           // your Odoo address, e.g. https://mycompany.odoo.com
         public string ODOO_API_KEY = "";       // Odoo user API key
         public string ODOO_DB = "";            // empty = default database (Odoo Online)
-        // Owner 2026-11-23: "we must mark in the settings what is what"; 2026-11-24, at the settings window: "it must be a
-        // choice from a list". What the Odoo number (Internal Reference) is: the SolidWorks file name, the document
+        // The settings say what is what, and it is a
+        // choice from a list. What the Odoo number (Internal Reference) is: the SolidWorks file name, the document
         // title, or a custom property (named in NUMBER_PROPERTY; as before when nothing is chosen). With the file name
         // or the title the custom property is only the SolidWorks number - it is not read for Odoo and never written.
         // The same three values as "Odoo code is taken from" in LaserCAM.
@@ -33,6 +33,8 @@ namespace LaserCAM.SolidWorks
         public bool ATTACH_PDF = true;     // drawing (<part>.SLDDRW next to the part) as PDF, when it exists
         public bool ATTACH_CAD = true;     // the part file itself (.SLDPRT)   // true: always show the Odoo product/template list before sending; false: only when the number is not found
         public bool EXPORT_STEP = false;   // assembly send: a STEP of every sheet metal part travels to LaserCAM with the job (LaserCAM can then attach it in Odoo)
+        public string PDM_VAULT = "";      // folder of the shared vault (parts and assemblies with revisions and owners, as in Workgroup PDM); empty = no vault
+        public string PDM_WORKDIR = "";    // your working folder: copies of the files opened from the vault; empty = Documents\LaserCAM Vault
         public string DEFAULT_GAS = "O2";
         public double SHEET_W = 1250;
         public double SHEET_H = 2500;
@@ -45,7 +47,7 @@ namespace LaserCAM.SolidWorks
         public bool WAIT_FOR_RESULT = false;   // true: wait for the browser result and copy it into the part custom properties
         public int APP_WAIT_MIN = 30;
         public bool CHECK_UPDATES = true;       // ask the LaserCAM server once a day whether a newer add-in version exists
-        public bool SHOW_READ_DATA = false;     // show the "Read data..." button (owner 2026-11-20: hidden; the last send keeps a copy of its data next to the log)
+        public bool SHOW_READ_DATA = false;     // show the "Read data..." button (hidden by default; the last send keeps a copy of its data next to the log)
 
         public const string FromFileName = "filename", FromTitle = "title", FromProperty = "property";
         /// <summary>The values of ODOO_NUMBER_FROM and the text the settings window shows for each.</summary>
