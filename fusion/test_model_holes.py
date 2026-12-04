@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Threads and countersinks of a part are read from the Fusion model itself, the same way as from the
 SolidWorks model. No Fusion needed: faces and features are plain stand-ins.
-Run (from LaserCAM/):  python fusion/test_model_holes.py
+Run (from the project folder):  python fusion/test_model_holes.py
 """
 import os
 import sys
@@ -10,7 +10,7 @@ import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_lasercam_addin import load_addin                        # noqa: E402
+from test_routefab_addin import load_addin                        # noqa: E402
 from test_assembly_send import Coll, Comp, make_vault, model       # noqa: E402
 
 
@@ -173,7 +173,7 @@ class NothingToRead(unittest.TestCase):
 
 
 class InTheDocument(unittest.TestCase):
-    """What goes to LaserCAM: the model in Fusion is the truth; what it does not show stays as the vault had it."""
+    """What goes to RouteFab: the model in Fusion is the truth; what it does not show stays as the vault had it."""
     def setUp(self):
         self.m = load_addin()
         self.m.LOG_PATH = os.path.join(tempfile.mkdtemp(prefix="lc-log-"), "fusion-addin.log")

@@ -6,7 +6,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
 static class ProgressFormTest
 {

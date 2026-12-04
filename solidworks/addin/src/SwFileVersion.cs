@@ -8,7 +8,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class SwFileVersion
     {
@@ -35,12 +35,24 @@ namespace LaserCAM.SolidWorks
             return m.Success && int.TryParse(m.Groups[1].Value, out major) && major >= 16 ? (1992 + major).ToString() : "";
         }
 
-        /// <summary>The text people read: "SolidWorks 2016", "Fusion 2.0.19"; without a version only the program.</summary>
+        /// <summary>A release year as the vault keeps it ("2016"); "" for anything else. Older tools wrote the number of
+        /// the running program ("24.5.0") in the same place: that is not the release a file is saved in.</summary>
+        public static string Year(string value)
+        {
+            string v = (value ?? "").Trim();
+            return Regex.IsMatch(v, @"^(?:19|20)\d\d$") ? v : "";
+        }
+
+        /// <summary>The text people read: "SolidWorks 2016", "Fusion 2.0.19"; without a version only the program.
+        /// The number of a SolidWorks program ("24.5.0") is shown as its year.</summary>
         public static string Label(string cad, string version)
         {
-            string program = string.Equals(cad, "solidworks", StringComparison.OrdinalIgnoreCase) ? "SolidWorks"
+            bool solidworks = string.Equals(cad, "solidworks", StringComparison.OrdinalIgnoreCase);
+            string program = solidworks ? "SolidWorks"
                 : string.Equals(cad, "fusion", StringComparison.OrdinalIgnoreCase) ? "Fusion" : (cad ?? "");
-            return (program + " " + (version ?? "")).Trim();
+            string shown = version ?? "";
+            if (solidworks && Year(shown) == "" && YearOfRunning(shown) != "") shown = YearOfRunning(shown);
+            return (program + " " + shown).Trim();
         }
 
         /// <summary>The release a revision of a vault document is saved in ("SolidWorks 2016"); "" when the vault was

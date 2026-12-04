@@ -18,7 +18,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public sealed class StepCompleted
     {

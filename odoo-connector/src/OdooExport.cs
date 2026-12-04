@@ -1,6 +1,6 @@
 // Port of the Odoo module's export (`controllers/main.py: _collect`, `_product_dxf`) through the Odoo JSON-2 API:
-// BOM CSV + work center CSV in the exact format the LaserCAM app reads, plus the DXF / STEP / PDF attachments of the
-// product AND of the bill of materials, each tagged with its source (LaserCAM keeps one source per part - its setting).
+// BOM CSV + work center CSV in the exact format the RouteFab app reads, plus the DXF / STEP / PDF attachments of the
+// product AND of the bill of materials, each tagged with its source (RouteFab keeps one source per part - its setting).
 // Works with Odoo 14+ (operations on the BOM); Odoo Online is always the latest version.
 using System;
 using System.Collections.Generic;
@@ -8,9 +8,9 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
-namespace LaserCAM.OdooConnector
+namespace RouteFab.Connector
 {
     public class BomInfo
     {
@@ -25,7 +25,7 @@ namespace LaserCAM.OdooConnector
         public string LaserOp = "";
     }
 
-    /// One job file: DXF / STEP / PDF drawing; Source = "product" | "bom" (module 5.5 rule, LaserCAM picks by its setting).
+    /// One job file: DXF / STEP / PDF drawing; Source = "product" | "bom" (module 5.5 rule, RouteFab picks by its setting).
     public class OdooFile
     {
         public string Name, B64, Source;
@@ -151,7 +151,7 @@ namespace LaserCAM.OdooConnector
         }
 
         /// Files of one BOM (module 5.5 `_bom_files`): from the product (template or variant) AND from the BOM - the newest .dxf,
-        /// the newest STEP (.step/.stp) and the drawing PDF of each, tagged with the source. LaserCAM keeps one whole source per part
+        /// the newest STEP (.step/.stp) and the drawing PDF of each, tagged with the source. RouteFab keeps one whole source per part
         /// (its "files on the product / on the BOM" setting) and asks DXF-or-STEP when both are there. Product files first.
         internal static List<OdooFile> BomFiles(OdooClient o, BomInfo b)
         {
@@ -182,13 +182,13 @@ namespace LaserCAM.OdooConnector
             return list;
         }
 
-        /// The row's drawing PDF -> %TEMP%\LaserCAM\<name> (overwritten); null when the BOM has none. The caller opens it.
+        /// The row's drawing PDF -> %TEMP%\RouteFab\<name> (overwritten); null when the BOM has none. The caller opens it.
         public static string DownloadPdf(OdooClient o, BomInfo b)
         {
             if (b.PdfAttId <= 0) return null;
             string b64 = AttachmentB64(o, b.PdfAttId);
             if (b64 == "") return null;
-            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LaserCAM");
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RouteFab");
             System.IO.Directory.CreateDirectory(dir);
             string name = string.Join("_", (b.PdfName == "" ? "drawing.pdf" : b.PdfName).Split(System.IO.Path.GetInvalidFileNameChars()));
             string path = System.IO.Path.Combine(dir, name);
@@ -196,7 +196,7 @@ namespace LaserCAM.OdooConnector
             return path;
         }
 
-        /// Drawings must never block nesting: geometry always goes, PDFs only while the job stays within the LaserCAM server
+        /// Drawings must never block nesting: geometry always goes, PDFs only while the job stays within the RouteFab server
         /// budget (20 MB of base64 / 200 files per job - we keep a margin). Skipped drawing names are collected for the status line.
         public static List<OdooFile> FitPdfs(List<OdooFile> files, long maxB64, int maxFiles, List<string> skipped)
         {
@@ -226,7 +226,7 @@ namespace LaserCAM.OdooConnector
                 string bomXid = Xid("mrp.bom", b.Id);
                 if (b.ShortCode != "" && !pkg.Codes.Contains(b.ShortCode)) pkg.Codes.Add(b.ShortCode);
                 if (pkg.TemplateTmplId == 0) pkg.TemplateTmplId = b.TmplId;   // module: the exported product becomes the copy() template
-                foreach (var f in BomFiles(o, b)) // DXF / STEP / PDF from the product and the BOM (LaserCAM picks the source)
+                foreach (var f in BomFiles(o, b)) // DXF / STEP / PDF from the product and the BOM (RouteFab picks the source)
                 {
                     string name = f.Name, baseName = name; int i = 1;
                     while (dxfNames.Contains(name)) { int dot = baseName.LastIndexOf('.'); name = dot > 0 ? baseName.Substring(0, dot) + "_" + i + baseName.Substring(dot) : baseName + "_" + i; i++; }

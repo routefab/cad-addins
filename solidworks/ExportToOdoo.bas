@@ -1,12 +1,12 @@
 Attribute VB_Name = "ExportToOdoo"
 ' ============================================================================
-'  LaserCAM - "Export to Odoo" (SolidWorks VBA macro, pilot version)
+'  RouteFab - "Export to Odoo" (SolidWorks VBA macro, pilot version)
 '
 '  One click on the active sheet metal part:
 '    1. Exports the flat pattern DXF to a temp file (same as Export DXF).
 '    2. Reads thickness (sheet metal feature), material (part material) and the Odoo
 '       number (custom property "Number" - see NUMBER_PROPERTY).
-'    3. LaserCAM server /api/quote computes from YOUR account database: net/gross kg,
+'    3. RouteFab server /api/quote computes from YOUR account database: net/gross kg,
 '       cutting time, price, parts per sheet.
 '    4. Odoo: finds the product by Internal Reference = Number (creates it if missing),
 '       writes weight (net kg), attaches the DXF, writes a quote summary into the Studio
@@ -26,8 +26,8 @@ Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal ms As Long)
 
 ' ---------------- SETTINGS (fill in) ----------------
 Const LC_API As String = "https://laser.ucase.eu/api"
-Const LC_PID As String = "0"                 ' Odoo contact id (res.partner) that holds the LaserCAM plan
-Const LC_KEY As String = ""                  ' LaserCAM key from that contact (x_studio_lasercam_key)
+Const LC_PID As String = "0"                 ' Odoo contact id (res.partner) that holds the RouteFab plan
+Const LC_KEY As String = ""                  ' RouteFab key from that contact (x_studio_lasercam_key)
 Const ODOO_URL As String = ""                ' your Odoo address, e.g. https://mycompany.odoo.com
 Const ODOO_API_KEY As String = ""            ' Odoo user API key (My Profile -> Account Security -> New API Key)
 Const ODOO_DB As String = ""                 ' empty = default database (Odoo Online)
@@ -41,8 +41,8 @@ Const SHEET_MARGIN As Double = 5
 Const SPACING As Double = 5
 Const PRICE_PER_KG As Double = 0.9
 Const QUANTITY As Long = 1                   ' quantity for the quote (sheet count); weight/time are per piece
-Const OPEN_APP As Boolean = True             ' True: open LaserCAM in the browser with the part; False: silent /api/quote + write to Odoo from here
-Const SEND_ODOO_FROM_APP As Boolean = True   ' True: LaserCAM's "Save to Odoo" button writes to Odoo directly (credentials travel with the job, server memory only)
+Const OPEN_APP As Boolean = True             ' True: open RouteFab in the browser with the part; False: silent /api/quote + write to Odoo from here
+Const SEND_ODOO_FROM_APP As Boolean = True   ' True: RouteFab's "Save to Odoo" button writes to Odoo directly (credentials travel with the job, server memory only)
 Const WAIT_FOR_RESULT As Boolean = False     ' True: after opening the browser keep waiting and copy the result into the part custom properties
 Const APP_WAIT_MIN As Long = 30              ' how long to wait for the result from the browser (minutes)
 ' -----------------------------------------------------
@@ -64,7 +64,7 @@ Sub Main()
     Dim title As String: title = CleanTitle(swModel.GetTitle)   ' without .SLDPRT
     number = CustomProp(swModel, NUMBER_PROPERTY)
     If number = "" Then
-        number = InputBox("The part has no custom property """ & NUMBER_PROPERTY & """. Enter the Odoo number (Internal Reference):", "LaserCAM")
+        number = InputBox("The part has no custom property """ & NUMBER_PROPERTY & """. Enter the Odoo number (Internal Reference):", "RouteFab")
         If number = "" Then Exit Sub
         SetCustomProp swModel, NUMBER_PROPERTY, number
     End If
@@ -74,7 +74,7 @@ Sub Main()
     Dim pid As Long: pid = OdooFindProduct(number)
     Dim created As Boolean
     If pid = 0 Then
-        If MsgBox("No Odoo product with number """ & number & """. Create it?", vbYesNo + vbQuestion, "LaserCAM") <> vbYes Then Exit Sub
+        If MsgBox("No Odoo product with number """ & number & """. Create it?", vbYesNo + vbQuestion, "RouteFab") <> vbYes Then Exit Sub
         pid = OdooCreateProduct(number, title)
         created = True
     End If
@@ -94,20 +94,20 @@ Sub Main()
         material = g_sheetName
         thick = g_sheetThick
         If swThick > 0 And Abs(swThick - thick) > 0.05 Then
-            If MsgBox("SolidWorks thickness " & NumStr(swThick) & " mm differs from the Odoo sheet " & NumStr(thick) & " mm (" & g_sheetName & ")." & vbCrLf & "Use the Odoo sheet thickness?", vbYesNo + vbQuestion, "LaserCAM") = vbNo Then thick = swThick
+            If MsgBox("SolidWorks thickness " & NumStr(swThick) & " mm differs from the Odoo sheet " & NumStr(thick) & " mm (" & g_sheetName & ")." & vbCrLf & "Use the Odoo sheet thickness?", vbYesNo + vbQuestion, "RouteFab") = vbNo Then thick = swThick
         End If
     Else
         thick = swThick
         If thick <= 0 Then
-            thick = Val(InputBox("Sheet metal thickness not found. Enter thickness in mm:", "LaserCAM", "2"))
+            thick = Val(InputBox("Sheet metal thickness not found. Enter thickness in mm:", "RouteFab", "2"))
             If thick <= 0 Then Exit Sub
         End If
-        material = CustomProp(swModel, "LC_Material")   ' optional override: LaserCAM material name/alias
+        material = CustomProp(swModel, "LC_Material")   ' optional override: RouteFab material name/alias
         If material = "" Then
             Dim matDb As String
             material = swModel.GetMaterialPropertyName2("", matDb)   ' 2nd arg is ByRef out - needs a variable
         End If
-        If material = "" Then material = InputBox("The part has no material. Enter the material name from the LaserCAM database:", "LaserCAM", "Carbon steel")
+        If material = "" Then material = InputBox("The part has no material. Enter the material name from the RouteFab database:", "RouteFab", "Carbon steel")
         sheetSource = "SolidWorks"
     End If
     gas = CustomProp(swModel, "LC_Gas")
@@ -117,11 +117,11 @@ Sub Main()
 
     ' 1. Flat pattern DXF
     Dim dxfPath As String
-    dxfPath = Environ("TEMP") & "\lasercam_" & SafeName(number) & ".dxf"
+    dxfPath = Environ("TEMP") & "\routefab_" & SafeName(number) & ".dxf"
     If Not ExportFlatDxf(swModel, dxfPath) Then MsgBox "Flat pattern DXF export failed (does the part have a flat pattern?).", vbCritical: Exit Sub
     Dim dxf As String: dxf = ReadTextFile(dxfPath)
 
-    ' 2. LaserCAM /api/quote
+    ' 2. RouteFab /api/quote
     If Not EnsureToken() Then Exit Sub
     Dim body As String
     body = "{""parts"":[{""id"":" & JsonStr(number) & ",""name"":" & JsonStr(title) & ",""dxf"":" & JsonStr(dxf) & _
@@ -130,27 +130,27 @@ Sub Main()
            """spacing"":" & NumStr(SPACING) & ",""pricePerKg"":" & NumStr(PRICE_PER_KG) & ",""fast"":true}"
     Dim status As Long, resp As String
     If OPEN_APP Then
-        ' Job for the browser: LaserCAM opens with the part, user nests and clicks "Send result";
+        ' Job for the browser: RouteFab opens with the part, user nests and clicks "Send result";
         ' we poll the result (weight / time / price per part) and write it to Odoo.
         Dim jobBody As String
         jobBody = Left(body, Len(body) - 1) & ",""number"":" & JsonStr(number) & ",""source"":""SolidWorks"""
         If SEND_ODOO_FROM_APP Then jobBody = jobBody & ",""odoo"":{""url"":" & JsonStr(ODOO_URL) & ",""apiKey"":" & JsonStr(ODOO_API_KEY) & IIf(ODOO_DB <> "", ",""db"":" & JsonStr(ODOO_DB), "") & "}"
         If g_sheetProductId > 0 Then jobBody = jobBody & ",""sheetProductId"":" & g_sheetProductId
-        If WAIT_FOR_RESULT Then jobBody = jobBody & ",""wait"":true"   ' LaserCAM shows "Send result to SolidWorks" only then
+        If WAIT_FOR_RESULT Then jobBody = jobBody & ",""wait"":true"   ' RouteFab shows "Send result to SolidWorks" only then
         jobBody = jobBody & "}"
         resp = Http("POST", LC_API & "/job", jobBody, "Bearer " & g_token, status)
         If status = 401 Then
             g_token = ""
             If EnsureToken() Then resp = Http("POST", LC_API & "/job", jobBody, "Bearer " & g_token, status)
         End If
-        If status <> 200 Then MsgBox "LaserCAM /api/job error " & status & ": " & Left(resp, 300), vbCritical: Exit Sub
+        If status <> 200 Then MsgBox "RouteFab /api/job error " & status & ": " & Left(resp, 300), vbCritical: Exit Sub
         Dim jobId As String, jobUrl As String
         jobId = JsonString(resp, "id"): jobUrl = JsonString(resp, "url")
-        If jobId = "" Or jobUrl = "" Then MsgBox "LaserCAM did not return a job id.", vbCritical: Exit Sub
+        If jobId = "" Or jobUrl = "" Then MsgBox "RouteFab did not return a job id.", vbCritical: Exit Sub
         CreateObject("WScript.Shell").Run jobUrl, 1, False
         If Not WAIT_FOR_RESULT Then
-            MsgBox "LaserCAM opened in the browser with " & number & " (" & material & ", " & NumStr(thick) & " mm, sheet " & NumStr(shW) & " x " & NumStr(shH) & ")." & vbCrLf & vbCrLf & _
-                   IIf(SEND_ODOO_FROM_APP, "Nest it there and click ""Save to Odoo"" - weight, DXF, BOM sheet quantity and laser time go straight to Odoo.", "Nest it there and click ""Send result to SolidWorks"", then run this macro with WAIT_FOR_RESULT = True to copy the numbers into the part."), vbInformation, "LaserCAM"
+            MsgBox "RouteFab opened in the browser with " & number & " (" & material & ", " & NumStr(thick) & " mm, sheet " & NumStr(shW) & " x " & NumStr(shH) & ")." & vbCrLf & vbCrLf & _
+                   IIf(SEND_ODOO_FROM_APP, "Nest it there and click ""Save to Odoo"" - weight, DXF, BOM sheet quantity and laser time go straight to Odoo.", "Nest it there and click ""Send result to SolidWorks"", then run this macro with WAIT_FOR_RESULT = True to copy the numbers into the part."), vbInformation, "RouteFab"
             Exit Sub
         End If
         Dim t0 As Single: t0 = Timer
@@ -159,8 +159,8 @@ Sub Main()
             DoEvents
             resp = Http("GET", LC_API & "/job/" & jobId & "/result", "", "Bearer " & g_token, status)
             If status = 200 Then Exit Do
-            If status <> 204 Then MsgBox "LaserCAM result error " & status & ": " & Left(resp, 300), vbCritical: Exit Sub
-            If Timer - t0 > APP_WAIT_MIN * 60 Or Timer < t0 Then MsgBox "No result from LaserCAM after " & APP_WAIT_MIN & " minutes. Run the macro again when the nesting is done.", vbExclamation: Exit Sub
+            If status <> 204 Then MsgBox "RouteFab result error " & status & ": " & Left(resp, 300), vbCritical: Exit Sub
+            If Timer - t0 > APP_WAIT_MIN * 60 Or Timer < t0 Then MsgBox "No result from RouteFab after " & APP_WAIT_MIN & " minutes. Run the macro again when the nesting is done.", vbExclamation: Exit Sub
         Loop
     Else
         resp = Http("POST", LC_API & "/quote", body, "Bearer " & g_token, status)
@@ -168,16 +168,16 @@ Sub Main()
             g_token = ""
             If EnsureToken() Then resp = Http("POST", LC_API & "/quote", body, "Bearer " & g_token, status)
         End If
-        If status <> 200 Then MsgBox "LaserCAM /api/quote error " & status & ": " & Left(resp, 300), vbCritical: Exit Sub
+        If status <> 200 Then MsgBox "RouteFab /api/quote error " & status & ": " & Left(resp, 300), vbCritical: Exit Sub
     End If
 
     Dim netKg As String, usedKg As String, secs As String, price As String, perSheet As String, algo As String, warn As String
     netKg = JsonNum(resp, "netKgPerPart"): usedKg = JsonNum(resp, "usedKgPerPart"): secs = JsonNum(resp, "secPerPart")
     price = JsonNum(resp, "pricePerPart"): perSheet = JsonNum(resp, "partsPerSheet"): algo = JsonString(resp, "algo")
-    If OPEN_APP Then perSheet = JsonNum(resp, "sheets"): algo = "sheets used in LaserCAM"
+    If OPEN_APP Then perSheet = JsonNum(resp, "sheets"): algo = "sheets used in RouteFab"
     warn = JsonString(resp, "warnings")
 
-    ' 3. Odoo: write results (skipped when LaserCAM already saved to Odoo itself)
+    ' 3. Odoo: write results (skipped when RouteFab already saved to Odoo itself)
     Dim odooByApp As Boolean: odooByApp = OPEN_APP And InStr(resp, """odooDone"":{") > 0
     If Not odooByApp Then OdooWrite "product.product", pid, "{""weight"":" & netKg & "}"
     Dim quoteJson As String
@@ -196,7 +196,7 @@ Sub Main()
     SetCustomProp swModel, "LC_CutSec", secs
     SetCustomProp swModel, "LC_Price", price
 
-    MsgBox "Odoo product " & IIf(created, "CREATED", "updated") & IIf(odooByApp, " (by LaserCAM)", "") & ": " & number & vbCrLf & vbCrLf & _
+    MsgBox "Odoo product " & IIf(created, "CREATED", "updated") & IIf(odooByApp, " (by RouteFab)", "") & ": " & number & vbCrLf & vbCrLf & _
            "Thickness " & NumStr(thick) & " mm, " & material & ", " & gas & "  [" & sheetSource & "]" & vbCrLf & _
            "Sheet " & NumStr(shW) & " x " & NumStr(shH) & " mm" & vbCrLf & _
            "Net weight: " & netKg & " kg" & vbCrLf & _
@@ -204,7 +204,7 @@ Sub Main()
            "Cutting time: " & secs & " s" & vbCrLf & _
            "Price: " & price & " EUR" & vbCrLf & _
            "Parts per sheet: " & perSheet & " (" & algo & ")" & vbCrLf & _
-           IIf(warn <> "", vbCrLf & "Warning: " & warn, ""), vbInformation, "LaserCAM -> Odoo"
+           IIf(warn <> "", vbCrLf & "Warning: " & warn, ""), vbInformation, "RouteFab -> Odoo"
 End Sub
 
 ' ---------------- SolidWorks ----------------
@@ -254,13 +254,13 @@ Private Sub SetCustomProp(swModel As Object, name As String, value As String)
     On Error GoTo 0
 End Sub
 
-' ---------------- LaserCAM ----------------
+' ---------------- RouteFab ----------------
 Private Function EnsureToken() As Boolean
     If g_token <> "" Then EnsureToken = True: Exit Function
     If LC_KEY = "" Or LC_PID = "0" Then MsgBox "Fill in LC_PID and LC_KEY in the macro settings.", vbExclamation: Exit Function
     Dim status As Long, resp As String
     resp = Http("POST", LC_API & "/session", "{""pid"":" & LC_PID & ",""key"":" & JsonStr(LC_KEY) & "}", "", status)
-    If status <> 200 Then MsgBox "LaserCAM session failed (" & status & "): check LC_PID / LC_KEY and the plan.", vbCritical: Exit Function
+    If status <> 200 Then MsgBox "RouteFab session failed (" & status & "): check LC_PID / LC_KEY and the plan.", vbCritical: Exit Function
     g_token = JsonString(resp, "token")
     EnsureToken = (g_token <> "")
 End Function

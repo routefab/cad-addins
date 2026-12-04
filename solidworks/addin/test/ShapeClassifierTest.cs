@@ -2,7 +2,7 @@
 // Run: test.cmd in the add-in folder. Sizes are written in mm and converted to metres, as SolidWorks gives them.
 using System;
 using System.Collections.Generic;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
 static class ShapeClassifierTest
 {

@@ -1,5 +1,5 @@
 @echo off
-rem Builds LaserCAM.OdooConnector.exe (WinForms, .NET Framework 4.x) with the C# compiler that ships with Windows.
+rem Builds RouteFab.Connector.exe (WinForms, .NET Framework 4.x) with the C# compiler that ships with Windows.
 rem Shares Http.cs / Settings.cs / SettingsForm.cs with the SolidWorks add-in (same settings file, keys entered once).
 setlocal
 cd /d "%~dp0"
@@ -10,17 +10,17 @@ if not exist "%CSC%" (
   exit /b 1
 )
 if not exist bin mkdir bin
-"%CSC%" /nologo /target:winexe /platform:anycpu /optimize+ /win32icon:..\branding\ucase.ico /out:bin\LaserCAM.OdooConnector.exe ^
+"%CSC%" /nologo /target:winexe /platform:anycpu /optimize+ /win32icon:..\branding\ucase.ico /out:bin\RouteFab.Connector.exe ^
   /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Security.dll ^
-  ..\solidworks\addin\src\Http.cs ..\solidworks\addin\src\Settings.cs ..\solidworks\addin\src\SettingsForm.cs ..\solidworks\addin\src\Branding.cs ..\solidworks\addin\src\UpdateCheck.cs ^
+  ..\solidworks\addin\src\Http.cs ..\solidworks\addin\src\Settings.cs ..\solidworks\addin\src\AppFolders.cs ..\solidworks\addin\src\SettingsForm.cs ..\solidworks\addin\src\Branding.cs ..\solidworks\addin\src\UpdateCheck.cs ^
   ..\solidworks\addin\src\Vault.cs ..\solidworks\addin\src\VaultAdmin.cs ..\solidworks\addin\src\VaultDialogs.cs ..\solidworks\addin\src\VaultFeature.cs ..\solidworks\addin\src\WindowPlace.cs ^
   /recurse:src\*.cs
 if errorlevel 1 (
   echo BUILD FAILED
   exit /b 1
 )
-if "%LASERCAM_SIGN%"=="1" if exist "%~dp0..\tools\sign.cmd" (
-  call "%~dp0..\tools\sign.cmd" bin\LaserCAM.OdooConnector.exe || exit /b 1
+if "%ROUTEFAB_SIGN%"=="1" if exist "%~dp0..\tools\sign.cmd" (
+  call "%~dp0..\tools\sign.cmd" bin\RouteFab.Connector.exe || exit /b 1
 )
 echo.
-echo Built bin\LaserCAM.OdooConnector.exe
+echo Built bin\RouteFab.Connector.exe

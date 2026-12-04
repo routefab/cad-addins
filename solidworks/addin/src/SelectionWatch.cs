@@ -8,7 +8,7 @@ using System;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     sealed class SelectionWatch : IDisposable
     {

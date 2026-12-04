@@ -1,4 +1,4 @@
-// LaserCAM SolidWorks add-in: "Send to RouteFab" + "Settings" buttons (CommandManager tab + menu).
+// RouteFab SolidWorks add-in: "Send to RouteFab" + "Settings" buttons (CommandManager tab + menu).
 // Works with SolidWorks 2016 and newer (compiled against the 2016 interop assemblies with embedded types).
 using System;
 using System.IO;
@@ -9,7 +9,7 @@ using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using SolidWorks.Interop.swpublished;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     [Guid("8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44")]
     [ComVisible(true)]
@@ -50,9 +50,10 @@ namespace LaserCAM.SolidWorks
                 _cmdMgr = _sw.GetCommandManager(_cookie);
                 step = "AddCommands";
                 AddCommands();
-                // The vault window is there from the start for someone who uses a vault; otherwise the "Vault" button makes it.
+                // The vault window is there from the start whenever the vault is installed: with no vault folder set yet
+                // it says so and how to set one.
                 step = "vault window";
-                try { if (VaultFeature.Installed && (Settings.Load().PDM_VAULT ?? "").Trim() != "") ShowVaultPane(false); }
+                try { if (VaultFeature.Installed) ShowVaultPane(false); }
                 catch (Exception ex) { Log.Write("vault window: not shown at start: " + ex.Message); }
                 Log.Write("ConnectToSW: ok");
                 return true;
@@ -120,7 +121,7 @@ namespace LaserCAM.SolidWorks
             _cmdGroup.Activate();
             Log.Write("group activated");
 
-            // CommandManager tab "LaserCAM": all buttons in part and assembly documents.
+            // CommandManager tab "RouteFab": all buttons in part and assembly documents.
             // In an assembly "Send to RouteFab" sends the whole assembly in one step (AssemblySend.cs).
             int[] modelItems = Array.FindAll(new[] { idxSend, idxVault, idxRead, idxSettings }, i => i >= 0);
             AddTab((int)swDocumentTypes_e.swDocPART, modelItems);
@@ -164,7 +165,7 @@ namespace LaserCAM.SolidWorks
                 var settings = Settings.Load();
                 if (string.IsNullOrEmpty(settings.ODOO_API_KEY) && string.IsNullOrEmpty(settings.LC_KEY))
                 {
-                    // First use, nothing filled in. With only the LaserCAM key the add-in works without Odoo (Exporter.Run).
+                    // First use, nothing filled in. With only the RouteFab key the add-in works without Odoo (Exporter.Run).
                     MessageBox.Show("Welcome to UCASE RouteFab. Fill in the settings once (stored on this PC only), one of two ways:\n\n1. RouteFab only (no Odoo): LC_PID and LC_KEY - nesting, weight and time in RouteFab (Basic plan).\n\n2. With Odoo: ODOO_URL and ODOO_API_KEY; add LC_PID and LC_KEY too for nesting. Sending files straight to Odoo is free.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     using (var f = new SettingsForm(settings))
                     {
@@ -266,7 +267,7 @@ namespace LaserCAM.SolidWorks
                 try { inspector.OdooCodeFrom = Inspector.CodeFromOf(Settings.Load()); } catch { /* without settings the file simply carries no choice */ }
                 string json = inspector.Run(model);
                 string name = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(model.GetTitle() ?? "model"), @"[\\/:*?""<>|]", "_");
-                using (var dlg = new SaveFileDialog { Title = "RouteFab - save the data file", Filter = "JSON (*.json)|*.json", FileName = "lasercam-data-" + name + ".json", OverwritePrompt = true })
+                using (var dlg = new SaveFileDialog { Title = "RouteFab - save the data file", Filter = "JSON (*.json)|*.json", FileName = "routefab-data-" + name + ".json", OverwritePrompt = true })
                 {
                     if (dlg.ShowDialog() != DialogResult.OK) return;
                     File.WriteAllText(dlg.FileName, json, new System.Text.UTF8Encoding(false));

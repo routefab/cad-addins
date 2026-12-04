@@ -1,6 +1,6 @@
-// LaserCAM Odoo Connector - BOM picker: search Odoo bills of materials, tick them, "Nest in LaserCAM".
-// Same flow as the Odoo module's "Nest in LaserCAM" button, for Odoo Enterprise / Online (no module needed):
-// the LaserCAM server plays the module's role, the browser does the nesting and "Save to Odoo".
+// RouteFab Odoo Connector - BOM picker: search Odoo bills of materials, tick them, "Nest in RouteFab".
+// Same flow as the Odoo module's "Nest in RouteFab" button, for Odoo Enterprise / Online (no module needed):
+// the RouteFab server plays the module's role, the browser does the nesting and "Save to Odoo".
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -9,15 +9,15 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
-namespace LaserCAM.OdooConnector
+namespace RouteFab.Connector
 {
     public class MainForm : Form
     {
         Settings _s;
         OdooClient _odoo;
-        LaserCamClient _lc;
+        RouteFabClient _lc;
         readonly TextBox _search = new TextBox { Width = 260 };
         readonly Button _btnSearch = new Button { Text = "Search", Width = 80 };
         readonly Button _btnSettings = new Button { Text = "Settings...", Width = 90 };
@@ -99,7 +99,7 @@ namespace LaserCAM.OdooConnector
         void Apply()
         {
             _odoo = new OdooClient(_s.ODOO_URL, _s.ODOO_API_KEY, _s.ODOO_DB);
-            _lc = new LaserCamClient(_s.LC_API, _s.LC_PID, _s.LC_KEY);
+            _lc = new RouteFabClient(_s.LC_API, _s.LC_PID, _s.LC_KEY);
             _odooLbl.Text = "Odoo: " + _s.ODOO_URL;
         }
         void Status(string s) { _status.Text = s; }
@@ -173,7 +173,7 @@ namespace LaserCAM.OdooConnector
             try
             {
                 // The whole product, exactly as the Odoo module sends it: every ticked BOM is walked down to
-                // the last level; the sheet parts found there go to nesting, and LaserCAM also gets the tree, the 3D models of
+                // the last level; the sheet parts found there go to nesting, and RouteFab also gets the tree, the 3D models of
                 // the assemblies and the CAD data files (which holes are threads or countersinks).
                 Status("Reading the product structure, CAD data files and DXF / STEP / PDF files from Odoo...");
                 var fab = await Task.Run(() => FabTree.Walk(_odoo, sel));

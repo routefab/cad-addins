@@ -1,21 +1,26 @@
-﻿; LaserCAM CAD add-ins - ONE installer for every supported CAD (Inno Setup 6).
-; Build: ISCC.exe LaserCAM-Setup.iss  ->  Output\LaserCAM-Setup-<version>.exe
+﻿; UCASE RouteFab - ONE installer for every supported CAD (Inno Setup 6).
+; Build: ISCC.exe RouteFab-Setup.iss  ->  Output\UCASE-RouteFab-Setup-<version>.exe
 ; Components (ticked automatically when the CAD is detected on the PC):
-;   solidworks  - SolidWorks add-in (2016+): Program Files\LaserCAM\SolidWorks + COM/add-in registry keys (no RegAsm run)
-;   fusion      - Fusion 360 add-in: %APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM
+;   solidworks  - SolidWorks add-in (2016+): Program Files\RouteFab\SolidWorks + COM/add-in registry keys (no RegAsm run)
+;   fusion      - Fusion 360 add-in: %APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab
 ;   odooconnector - the Connector (desktop program)
 ;   vault       - the vault (documents with revisions, owners, projects) inside the add-ins and the Connector. A part
 ;                 of its own: left out, nothing of the vault is shown anywhere. The choice is written
 ;                 to HKLM\SOFTWARE\UCASE\RouteFab "Vault" (1 / 0), read by VaultFeature.cs; the Fusion add-in goes by
 ;                 its file lcvault.py being there.
 ; Add a new CAD = new component + its files + (if needed) its [Run] line.
+;
+; Versions before 1.17 were named LaserCAM. An upgrade moves what they left to the RouteFab names: Program Files\LaserCAM
+; (its own files only), the Fusion add-in folder AddIns\LaserCAM, %APPDATA%\LaserCAM (settings, logs) and
+; Documents\LaserCAM Vault (the default working folder of the vault). What cannot be moved at that moment (a file in
+; use) stays, and the add-ins keep using it (AppFolders.cs, own_folder in RouteFab.py) until a later setup moves it.
 
 #define AppName "UCASE RouteFab"
-#define AppVersion "1.16.0"
+#define AppVersion "1.17.1"
 #define Publisher "UCASE MB"
 #define AppUrl "https://laser.ucase.eu"
-#define SwDll "LaserCAM.SolidWorks.dll"
-#define SwAsmVersion "1.11.1.0"   ; MUST match solidworks/addin/src/AssemblyInfo.cs (AssemblyVersion)
+#define SwDll "RouteFab.SolidWorks.dll"
+#define SwAsmVersion "1.12.1.0"   ; MUST match solidworks/addin/src/AssemblyInfo.cs (AssemblyVersion)
 #define SwGuid "{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"
 
 [Setup]
@@ -26,7 +31,10 @@ AppVerName={#AppName} {#AppVersion}
 AppPublisher={#Publisher}
 AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}
-DefaultDirName={autopf}\LaserCAM
+; Always Program Files\RouteFab, an upgrade too: the folder of an install made before 1.17 (Program Files\LaserCAM) is
+; not reused; its files are removed ([InstallDelete]).
+DefaultDirName={autopf}\RouteFab
+UsePreviousAppDir=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 OutputDir=Output
@@ -55,8 +63,8 @@ WizardStyle=modern
 CloseApplications=no
 SetupLogging=yes
 #ifdef SIGN
-; Signed build: ISCC /DSIGN "/Slasercam=<tools\sign.cmd> $f" - signs the installer and the uninstaller (see build-installer.cmd)
-SignTool=lasercam
+; Signed build: ISCC /DSIGN "/Sroutefab=<tools\sign.cmd> $f" - signs the installer and the uninstaller (see build-installer.cmd)
+SignTool=routefab
 SignedUninstaller=yes
 #endif
 UsedUserAreasWarning=no
@@ -81,19 +89,19 @@ Source: "..\solidworks\addin\bin\SolidWorks.Interop.*.dll"; DestDir: "{app}\Soli
 Source: "..\solidworks\addin\bin\icons\*"; DestDir: "{app}\SolidWorks\icons"; Components: solidworks; Flags: ignoreversion
 Source: "..\solidworks\addin\README.md"; DestDir: "{app}\SolidWorks"; Components: solidworks; Flags: ignoreversion
 ; --- Odoo Connector (desktop app) ---
-Source: "..\odoo-connector\bin\LaserCAM.OdooConnector.exe"; DestDir: "{app}\OdooConnector"; Components: odooconnector; Flags: ignoreversion
+Source: "..\odoo-connector\bin\RouteFab.Connector.exe"; DestDir: "{app}\OdooConnector"; Components: odooconnector; Flags: ignoreversion
 Source: "..\odoo-connector\README.md"; DestDir: "{app}\OdooConnector"; Components: odooconnector; Flags: ignoreversion
 ; --- Fusion 360 (per-user add-in folder) ---
-Source: "..\fusion\LaserCAM\LaserCAM.py"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion; Flags: ignoreversion
-Source: "..\fusion\LaserCAM\lcvault.py"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion and vault; Flags: ignoreversion
-Source: "..\fusion\LaserCAM\vault.html"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion and vault; Flags: ignoreversion
-Source: "..\fusion\LaserCAM\LaserCAM.manifest"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion; Flags: ignoreversion
-Source: "..\fusion\LaserCAM\resources\*"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM\resources"; Components: fusion; Flags: ignoreversion recursesubdirs
-Source: "..\fusion\README.md"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion; Flags: ignoreversion
+Source: "..\fusion\RouteFab\RouteFab.py"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab"; Components: fusion; Flags: ignoreversion
+Source: "..\fusion\RouteFab\lcvault.py"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab"; Components: fusion and vault; Flags: ignoreversion
+Source: "..\fusion\RouteFab\vault.html"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab"; Components: fusion and vault; Flags: ignoreversion
+Source: "..\fusion\RouteFab\RouteFab.manifest"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab"; Components: fusion; Flags: ignoreversion
+Source: "..\fusion\RouteFab\resources\*"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab\resources"; Components: fusion; Flags: ignoreversion recursesubdirs
+Source: "..\fusion\README.md"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab"; Components: fusion; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\UCASE RouteFab Connector"; Filename: "{app}\OdooConnector\LaserCAM.OdooConnector.exe"; Components: odooconnector
-Name: "{autodesktop}\UCASE RouteFab Connector"; Filename: "{app}\OdooConnector\LaserCAM.OdooConnector.exe"; Components: odooconnector; Tasks: desktopicon
+Name: "{autoprograms}\UCASE RouteFab Connector"; Filename: "{app}\OdooConnector\RouteFab.Connector.exe"; Components: odooconnector
+Name: "{autodesktop}\UCASE RouteFab Connector"; Filename: "{app}\OdooConnector\RouteFab.Connector.exe"; Components: odooconnector; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut for the Connector"; Components: odooconnector
@@ -102,35 +110,45 @@ Name: "desktopicon"; Description: "Create a desktop shortcut for the Connector";
 ; --- the vault: installed or left out (read by VaultFeature.cs in the SolidWorks add-in and in the Connector) ---
 Root: HKLM; Subkey: "SOFTWARE\UCASE\RouteFab"; ValueType: dword; ValueName: "Vault"; ValueData: 1; Components: vault; Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKLM; Subkey: "SOFTWARE\UCASE\RouteFab"; ValueType: dword; ValueName: "Vault"; ValueData: 0; Components: not vault; Flags: uninsdeletevalue uninsdeletekeyifempty
+; the COM name of versions before 1.17
+Root: HKCR; Subkey: "LaserCAM.SolidWorks.AddIn"; Flags: deletekey dontcreatekey
 ; --- SolidWorks add-in COM registration, written directly (no RegAsm.exe run: executing a system exe with
 ;     /codebase from an installer is a classic heuristic trigger). Same keys RegAsm writes. ---
-Root: HKCR; Subkey: "CLSID\{#SwGuid}"; ValueType: string; ValueName: ""; ValueData: "LaserCAM.SolidWorks.AddIn"; Components: solidworks; Flags: uninsdeletekey
+Root: HKCR; Subkey: "CLSID\{#SwGuid}"; ValueType: string; ValueName: ""; ValueData: "RouteFab.SolidWorks.AddIn"; Components: solidworks; Flags: uninsdeletekey
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "mscoree.dll"; Components: solidworks
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Both"; Components: solidworks
-Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: "Class"; ValueData: "LaserCAM.SolidWorks.AddIn"; Components: solidworks
-Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: "Assembly"; ValueData: "LaserCAM.SolidWorks, Version={#SwAsmVersion}, Culture=neutral, PublicKeyToken=null"; Components: solidworks
+Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: "Class"; ValueData: "RouteFab.SolidWorks.AddIn"; Components: solidworks
+Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: "Assembly"; ValueData: "RouteFab.SolidWorks, Version={#SwAsmVersion}, Culture=neutral, PublicKeyToken=null"; Components: solidworks
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: "RuntimeVersion"; ValueData: "v4.0.30319"; Components: solidworks
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32"; ValueType: string; ValueName: "CodeBase"; ValueData: "file:///{app}\SolidWorks\{#SwDll}"; Components: solidworks
-Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32\{#SwAsmVersion}"; ValueType: string; ValueName: "Class"; ValueData: "LaserCAM.SolidWorks.AddIn"; Components: solidworks
-Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32\{#SwAsmVersion}"; ValueType: string; ValueName: "Assembly"; ValueData: "LaserCAM.SolidWorks, Version={#SwAsmVersion}, Culture=neutral, PublicKeyToken=null"; Components: solidworks
+Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32\{#SwAsmVersion}"; ValueType: string; ValueName: "Class"; ValueData: "RouteFab.SolidWorks.AddIn"; Components: solidworks
+Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32\{#SwAsmVersion}"; ValueType: string; ValueName: "Assembly"; ValueData: "RouteFab.SolidWorks, Version={#SwAsmVersion}, Culture=neutral, PublicKeyToken=null"; Components: solidworks
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32\{#SwAsmVersion}"; ValueType: string; ValueName: "RuntimeVersion"; ValueData: "v4.0.30319"; Components: solidworks
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\InprocServer32\{#SwAsmVersion}"; ValueType: string; ValueName: "CodeBase"; ValueData: "file:///{app}\SolidWorks\{#SwDll}"; Components: solidworks
-Root: HKCR; Subkey: "CLSID\{#SwGuid}\ProgId"; ValueType: string; ValueName: ""; ValueData: "LaserCAM.SolidWorks.AddIn"; Components: solidworks
+Root: HKCR; Subkey: "CLSID\{#SwGuid}\ProgId"; ValueType: string; ValueName: ""; ValueData: "RouteFab.SolidWorks.AddIn"; Components: solidworks
 Root: HKCR; Subkey: "CLSID\{#SwGuid}\Implemented Categories\{{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}"; ValueType: none; Components: solidworks
-Root: HKCR; Subkey: "LaserCAM.SolidWorks.AddIn"; ValueType: string; ValueName: ""; ValueData: "LaserCAM.SolidWorks.AddIn"; Components: solidworks; Flags: uninsdeletekey
-Root: HKCR; Subkey: "LaserCAM.SolidWorks.AddIn\CLSID"; ValueType: string; ValueName: ""; ValueData: "{#SwGuid}"; Components: solidworks
+Root: HKCR; Subkey: "RouteFab.SolidWorks.AddIn"; ValueType: string; ValueName: ""; ValueData: "RouteFab.SolidWorks.AddIn"; Components: solidworks; Flags: uninsdeletekey
+Root: HKCR; Subkey: "RouteFab.SolidWorks.AddIn\CLSID"; ValueType: string; ValueName: ""; ValueData: "{#SwGuid}"; Components: solidworks
 Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{#SwGuid}"; ValueType: dword; ValueName: ""; ValueData: 1; Components: solidworks; Flags: uninsdeletekey
 Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{#SwGuid}"; ValueType: string; ValueName: "Title"; ValueData: "RouteFab"; Components: solidworks
 Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{#SwGuid}"; ValueType: string; ValueName: "Description"; ValueData: "UCASE RouteFab: from the CAD model to nesting and Odoo; the vault"; Components: solidworks
 Root: HKCU; Subkey: "Software\SolidWorks\AddInsStartup\{#SwGuid}"; ValueType: dword; ValueName: ""; ValueData: 1; Components: solidworks; Flags: uninsdeletekey
 
 [UninstallDelete]
+Type: filesandordirs; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab"
 Type: filesandordirs; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"
 
 [InstallDelete]
 ; the vault left out of a setup that had it before: its Fusion files go (the add-in goes by lcvault.py being there)
-Type: files; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM\lcvault.py"; Components: fusion and not vault
-Type: files; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM\vault.html"; Components: fusion and not vault
+Type: files; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab\lcvault.py"; Components: fusion and not vault
+Type: files; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab\vault.html"; Components: fusion and not vault
+; versions before 1.17: the Fusion add-in folder and the program folder (its own files only)
+Type: filesandordirs; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"; Components: fusion; Check: OldFusionAddinIsOurs
+Type: filesandordirs; Name: "{autopf}\LaserCAM\SolidWorks"; Check: OldProgramFolderIsOurs
+Type: filesandordirs; Name: "{autopf}\LaserCAM\OdooConnector"; Check: OldProgramFolderIsOurs
+Type: files; Name: "{autopf}\LaserCAM\ucase.ico"; Check: OldProgramFolderIsOurs
+Type: files; Name: "{autopf}\LaserCAM\unins*.*"; Check: OldProgramFolderIsOurs
+Type: dirifempty; Name: "{autopf}\LaserCAM"
 ; the shortcuts under the name the Connector had earlier
 Type: files; Name: "{autoprograms}\LaserCAM Odoo Connector.lnk"
 Type: files; Name: "{autodesktop}\LaserCAM Odoo Connector.lnk"
@@ -182,7 +200,9 @@ begin
     Result := v <> 0;
     Exit;
   end;
-  Result := SettingsNameVault(ExpandConstant('{userappdata}\LaserCAM\solidworks-settings.json'))
+  Result := SettingsNameVault(ExpandConstant('{userappdata}\RouteFab\solidworks-settings.json'))
+         or SettingsNameVault(ExpandConstant('{userappdata}\RouteFab\fusion-settings.json'))
+         or SettingsNameVault(ExpandConstant('{userappdata}\LaserCAM\solidworks-settings.json'))
          or SettingsNameVault(ExpandConstant('{userappdata}\LaserCAM\fusion-settings.json'));
 end;
 
@@ -199,6 +219,51 @@ begin
   sel := sel + 'odooconnector';
   if VaultWanted() then sel := sel + ',vault' else sel := sel + ',!vault';
   WizardSelectComponents(sel);
+end;
+
+// ---- versions before 1.17 (named LaserCAM) ----
+
+// Program Files\LaserCAM is removed only when it holds what our setup put there.
+function OldProgramFolderIsOurs(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{autopf}\LaserCAM\SolidWorks\LaserCAM.SolidWorks.dll'))
+         or FileExists(ExpandConstant('{autopf}\LaserCAM\OdooConnector\LaserCAM.OdooConnector.exe'));
+end;
+
+function OldFusionAddinIsOurs(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM\LaserCAM.manifest'));
+end;
+
+// Does the file mention Text (a settings file naming a folder)?
+function FileMentions(const FileName, Text: String): Boolean;
+var
+  raw: AnsiString;
+begin
+  Result := FileExists(FileName) and LoadStringFromFile(FileName, raw) and (Pos(Text, String(raw)) > 0);
+end;
+
+// OldDir -> NewDir, when only the old one is there. In use (a file open): it stays, nothing breaks.
+procedure MoveOldFolder(const OldDir, NewDir: String);
+begin
+  if DirExists(OldDir) and not DirExists(NewDir) then
+    if RenameFile(OldDir, NewDir) then Log('Moved ' + OldDir + ' to ' + NewDir)
+    else Log('Could not move ' + OldDir + ' (in use?); the add-ins keep using it');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  data, docs: String;
+begin
+  if CurStep <> ssInstall then Exit;
+  MoveOldFolder(ExpandConstant('{userappdata}\LaserCAM'), ExpandConstant('{userappdata}\RouteFab'));
+  // The default working folder of the vault. A folder the user named in the settings is left where it is.
+  data := ExpandConstant('{userappdata}\RouteFab');
+  if not DirExists(data) then data := ExpandConstant('{userappdata}\LaserCAM');
+  docs := ExpandConstant('{userdocs}');
+  if not FileMentions(data + '\solidworks-settings.json', 'LaserCAM Vault')
+     and not FileMentions(data + '\fusion-settings.json', 'LaserCAM Vault') then
+    MoveOldFolder(docs + '\LaserCAM Vault', docs + '\RouteFab Vault');
 end;
 
 // The earlier single-CAD installers (LaserCAM-SolidWorks-Setup / LaserCAM-Fusion-Setup) registered the same

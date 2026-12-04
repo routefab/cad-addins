@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class ShapeReader
     {

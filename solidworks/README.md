@@ -9,7 +9,7 @@ Requires build 122 on the server (`/api/quote`) - live since 2026-10-13.
 
 ## Install (5 min)
 
-1. SolidWorks -> Tools -> Macro -> **New...** -> save as e.g. `LaserCAM_ExportToOdoo.swp` (the VBA editor opens).
+1. SolidWorks -> Tools -> Macro -> **New...** -> save as e.g. `RouteFab_ExportToOdoo.swp` (the VBA editor opens).
 2. In the VBA editor: **File -> Import File...** -> `ExportToOdoo.bas` (if the file is not listed, choose "All Files"). The module `ExportToOdoo` appears in the project tree.
 3. In the project tree right-click the default `Module1` -> **Remove Module1...** -> No (do not export). Otherwise two `main` procedures exist.
 4. **Tools -> References...** -> check **Microsoft XML, v6.0** -> OK.
@@ -63,7 +63,7 @@ The macro stays as the zero-install option.
 
 1. Open a sheet metal part (it must have a flat pattern).
 2. Custom property `Number` = Odoo number (Internal Reference). If missing, the macro asks and writes it.
-3. Tools -> Macro -> **Run...** -> `LaserCAM_ExportToOdoo.swp` -> `ExportToOdoo.Main`.
+3. Tools -> Macro -> **Run...** -> `RouteFab_ExportToOdoo.swp` -> `ExportToOdoo.Main`.
 4. `OPEN_APP = True`: the browser opens RouteFab with the part; nest, then click "Send result to SolidWorks".
    The macro then shows net/gross kg, time, price, sheets and updates/creates the Odoo product.
    `OPEN_APP = False`: after 5-15 s the message appears directly.

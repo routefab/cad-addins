@@ -1,4 +1,4 @@
-// Add-in settings: %APPDATA%\LaserCAM\solidworks-settings.json (same keys as the VBA macro constants).
+// Add-in settings: %APPDATA%\RouteFab\solidworks-settings.json (same keys as the VBA macro constants).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,14 +6,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public class Settings
     {
         public string LC_API = "https://laser.ucase.eu/api";
-        public string LC_APP_URL = "";         // empty: the LaserCAM address the server returns; set it to open another version of the program
-        public string LC_PID = "0";            // Odoo contact id (res.partner) that holds the LaserCAM plan
-        public string LC_KEY = "";             // LaserCAM key from that contact
+        public string LC_APP_URL = "";         // empty: the RouteFab address the server returns; set it to open another version of the program
+        public string LC_PID = "0";            // Odoo contact id (res.partner) that holds the RouteFab plan
+        public string LC_KEY = "";             // RouteFab key from that contact
         public string ODOO_URL = "";           // your Odoo address, e.g. https://mycompany.odoo.com
         public string ODOO_API_KEY = "";       // Odoo user API key
         public string ODOO_DB = "";            // empty = default database (Odoo Online)
@@ -21,20 +21,20 @@ namespace LaserCAM.SolidWorks
         // choice from a list. What the Odoo number (Internal Reference) is: the SolidWorks file name, the document
         // title, or a custom property (named in NUMBER_PROPERTY; as before when nothing is chosen). With the file name
         // or the title the custom property is only the SolidWorks number - it is not read for Odoo and never written.
-        // The same three values as "Odoo code is taken from" in LaserCAM.
+        // The same three values as "Odoo code is taken from" in RouteFab.
         public string ODOO_NUMBER_FROM = FromProperty;
         public string NUMBER_PROPERTY = "Number";
         public string TEMPLATE_NUMBER = "";    // product whose BOM sheet is used when the part's product has no BOM yet
         public bool USE_ODOO_SHEET = true;
         public bool ALWAYS_PICK_PRODUCT = true;
-        public string SEND_MODE = "lasercam";  // last choice in the Send dialog: lasercam | odoo (files straight to the product)
+        public string SEND_MODE = "routefab";  // last choice in the Send dialog: routefab | odoo (files straight to the product)
         public bool ATTACH_DXF = true;     // Send dialog defaults (direct send): DXF flat pattern
         public bool ATTACH_STEP = true;    // STEP export
         public bool ATTACH_PDF = true;     // drawing (<part>.SLDDRW next to the part) as PDF, when it exists
         public bool ATTACH_CAD = true;     // the part file itself (.SLDPRT)   // true: always show the Odoo product/template list before sending; false: only when the number is not found
-        public bool EXPORT_STEP = false;   // assembly send: a STEP of every sheet metal part travels to LaserCAM with the job (LaserCAM can then attach it in Odoo)
+        public bool EXPORT_STEP = true;    // assembly send: a STEP of every sheet metal part travels to RouteFab with the job (RouteFab can then attach it in Odoo)
         public string PDM_VAULT = "";      // folder of the shared vault (parts and assemblies with revisions and owners, as in Workgroup PDM); empty = no vault
-        public string PDM_WORKDIR = "";    // your working folder: copies of the files opened from the vault; empty = Documents\LaserCAM Vault
+        public string PDM_WORKDIR = "";    // your working folder: copies of the files opened from the vault; empty = Documents\RouteFab Vault
         public string DEFAULT_GAS = "O2";
         public double SHEET_W = 1250;
         public double SHEET_H = 2500;
@@ -42,11 +42,11 @@ namespace LaserCAM.SolidWorks
         public double SPACING = 5;
         public double PRICE_PER_KG = 0.9;
         public int QUANTITY = 1;
-        public bool OPEN_APP = true;           // true: open LaserCAM in the browser; false: silent /api/quote + write to Odoo from here
-        public bool SEND_ODOO_FROM_APP = true; // true: LaserCAM "Save to Odoo" writes to Odoo (credentials travel with the job)
+        public bool OPEN_APP = true;           // true: open RouteFab in the browser; false: silent /api/quote + write to Odoo from here
+        public bool SEND_ODOO_FROM_APP = true; // true: RouteFab "Save to Odoo" writes to Odoo (credentials travel with the job)
         public bool WAIT_FOR_RESULT = false;   // true: wait for the browser result and copy it into the part custom properties
         public int APP_WAIT_MIN = 30;
-        public bool CHECK_UPDATES = true;       // ask the LaserCAM server once a day whether a newer add-in version exists
+        public bool CHECK_UPDATES = true;       // ask the RouteFab server once a day whether a newer add-in version exists
         public bool SHOW_READ_DATA = false;     // show the "Read data..." button (hidden by default; the last send keeps a copy of its data next to the log)
 
         public const string FromFileName = "filename", FromTitle = "title", FromProperty = "property";
@@ -67,7 +67,7 @@ namespace LaserCAM.SolidWorks
         {
             get
             {
-                string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaserCAM");
+                string dir = AppFolders.Data;
                 return System.IO.Path.Combine(dir, "solidworks-settings.json");
             }
         }
@@ -77,19 +77,29 @@ namespace LaserCAM.SolidWorks
         /// accepted and re-saved encrypted.
         static readonly string[] SecretKeys = { "LC_KEY", "ODOO_API_KEY" };
         const string Prefix = "dpapi:";
-        static readonly byte[] Entropy = Encoding.UTF8.GetBytes("LaserCAM-settings-v1");
+        static readonly byte[] Entropy = Encoding.UTF8.GetBytes("RouteFab-settings-v1");
+        /// Keys saved by versions before 1.17 were protected under the earlier name; they are still read and are saved
+        /// again under the new one.
+        static readonly byte[] OldEntropy = Encoding.UTF8.GetBytes("LaserCAM-settings-v1");
 
-        static string Protect(string plain)
+        internal static string Protect(string plain)
         {
             if (string.IsNullOrEmpty(plain)) return "";
             try { return Prefix + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(plain), Entropy, DataProtectionScope.CurrentUser)); }
             catch { return plain; }
         }
-        static string Unprotect(string stored)
+        internal static string Unprotect(string stored)
         {
             if (string.IsNullOrEmpty(stored) || !stored.StartsWith(Prefix)) return stored ?? "";
-            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(stored.Substring(Prefix.Length)), Entropy, DataProtectionScope.CurrentUser)); }
-            catch { return ""; }   // another user / PC: the secret is simply empty -> the dialog asks again
+            byte[] data;
+            try { data = Convert.FromBase64String(stored.Substring(Prefix.Length)); }
+            catch { return ""; }
+            foreach (var entropy in new[] { Entropy, OldEntropy })
+            {
+                try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(data, entropy, DataProtectionScope.CurrentUser)); }
+                catch { /* not this one */ }
+            }
+            return "";   // another user / PC: the secret is simply empty -> the dialog asks again
         }
 
         public static Settings Load()

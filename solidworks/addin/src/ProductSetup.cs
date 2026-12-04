@@ -6,18 +6,18 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     /// <summary>What the user said about one product (a part or an assembly) while sending an assembly.</summary>
     public sealed class SetupAnswer
     {
-        /// <summary>Coating id as LaserCAM knows it; "" = not coated.</summary>
+        /// <summary>Coating id as RouteFab knows it; "" = not coated.</summary>
         public string Coating = "";
         /// <summary>Own colour; "" = the colour of the whole product.</summary>
         public string Color = "";
 
         /// <summary>Bending / coating as a separate Odoo product (true) or an operation inside the product before it (false);
-        /// null = not said (an assembly, a part without bends, a part that is not coated): LaserCAM follows its rules.</summary>
+        /// null = not said (an assembly, a part without bends, a part that is not coated): RouteFab follows its rules.</summary>
         public bool? BendSeparate;
         public bool? CoatingSeparate;
 
@@ -25,8 +25,8 @@ namespace LaserCAM.SolidWorks
     }
 
     /// <summary>
-    /// Operations of one sheet metal part, counted from the data the add-in reads for LaserCAM (the same rules as
-    /// LaserCAM: assembly/fromSolidworks.ts): bends, threads by size, countersinks. Shown in the part table as information.
+    /// Operations of one sheet metal part, counted from the data the add-in reads for RouteFab (the same rules as
+    /// RouteFab: assembly/fromSolidworks.ts): bends, threads by size, countersinks. Shown in the part table as information.
     /// </summary>
     public sealed class PartFacts
     {
@@ -132,12 +132,12 @@ namespace LaserCAM.SolidWorks
     /// <summary>
     /// Product setup during "Send to RouteFab" of an assembly: the part window opens for the export
     /// anyway, so a small table is shown over it where the opened product is set up (coating, colour). The answers
-    /// travel to LaserCAM inside the assembly data ("setup") and fill its Odoo plan, so little is left to mark there.
+    /// travel to RouteFab inside the assembly data ("setup") and fill its Odoo plan, so little is left to mark there.
     /// They are remembered on this computer per file, so a product is asked once. No SolidWorks types here.
     /// </summary>
     public static class ProductSetup
     {
-        /// <summary>Coatings LaserCAM knows by default: id, name, "1" when the coating has a colour. First = not coated.</summary>
+        /// <summary>Coatings RouteFab knows by default: id, name, "1" when the coating has a colour. First = not coated.</summary>
         public static readonly string[][] Coatings =
         {
             new[] { "", "Not coated", "" },
@@ -160,7 +160,7 @@ namespace LaserCAM.SolidWorks
 
         public static string DefaultPath
         {
-            get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaserCAM"), "product-setup.json"); }
+            get { return Path.Combine(AppFolders.Data, "product-setup.json"); }
         }
 
         /// <summary>Remembered answers: product colour per assembly file and one answer per product file (paths in lower case).</summary>
@@ -238,9 +238,9 @@ namespace LaserCAM.SolidWorks
         }
 
         /// <summary>
-        /// The "setup" object for LaserCAM: product colour and one entry per file name (lower case, as LaserCAM names
-        /// the CAD file of an item). "asked" = answered in this send (replaces what LaserCAM has); otherwise it is a
-        /// remembered answer that only fills a row LaserCAM has nothing for.
+        /// The "setup" object for RouteFab: product colour and one entry per file name (lower case, as RouteFab names
+        /// the CAD file of an item). "asked" = answered in this send (replaces what RouteFab has); otherwise it is a
+        /// remembered answer that only fills a row RouteFab has nothing for.
         /// </summary>
         public static Dictionary<string, object> ToJob(string color, IDictionary<string, SetupAnswer> answersByPath, ICollection<string> askedPaths)
         {

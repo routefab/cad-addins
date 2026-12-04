@@ -11,19 +11,19 @@ using System.Windows.Forms;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public partial class Exporter
     {
         readonly ISldWorks _sw;
         readonly Settings _s;
         readonly OdooClient _odoo;
-        readonly LaserCamClient _lc;
+        readonly RouteFabClient _lc;
 
         // Odoo BOM sheet line (e.g. "[00002] Lakstas DC01 3x1250x2500")
         string _sheetName = ""; double _sheetThick, _sheetW, _sheetH; int _sheetProductId;
         int _tmpl;
-        bool _useOdoo = true;   // false: LaserCAM only (the Odoo address and key are both empty, or "LaserCAM only" chosen in the Send dialog)
+        bool _useOdoo = true;   // false: RouteFab only (the Odoo address and key are both empty, or "RouteFab only" chosen in the Send dialog)
         bool LcKeySet { get { return !string.IsNullOrEmpty(_s.LC_KEY) && !string.IsNullOrEmpty(_s.LC_PID) && _s.LC_PID != "0"; } }
 
         static readonly Regex SheetRe = new Regex(@"(\d+(?:[.,]\d+)?)\s*[xX*]\s*(\d+(?:[.,]\d+)?)\s*[xX*]\s*(\d+(?:[.,]\d+)?)");
@@ -32,13 +32,13 @@ namespace LaserCAM.SolidWorks
         {
             _sw = sw; _s = s;
             _odoo = new OdooClient(s.ODOO_URL, s.ODOO_API_KEY, s.ODOO_DB);
-            _lc = new LaserCamClient(s.LC_API, s.LC_PID, s.LC_KEY);
+            _lc = new RouteFabClient(s.LC_API, s.LC_PID, s.LC_KEY);
         }
 
         ProgressForm _prog;   // current progress window
         /// <summary>Owner of our message boxes: the SolidWorks main window, so a message is in front as soon as SolidWorks
         /// is (also from its taskbar button); without it - the progress window. When another program is in front (the
-        /// browser with LaserCAM), the SolidWorks taskbar button flashes so the waiting message is noticed.</summary>
+        /// browser with RouteFab), the SolidWorks taskbar button flashes so the waiting message is noticed.</summary>
         IWin32Window Owner
         {
             get
@@ -98,12 +98,25 @@ namespace LaserCAM.SolidWorks
         public void Run(IModelDoc2 model)
         {
             if (model == null) { Ask("Open a sheet metal part or an assembly first.", MessageBoxButtons.OK, MessageBoxIcon.Exclamation); return; }
+            // The first trace of a send in the log: a send that stops early is still seen there.
+            try { Log.Write("send: started from " + CleanTitle(model.GetTitle()) + " (document type " + model.GetType() + ")"); } catch { /* the log is a convenience */ }
             // A drawing: send the part or the assembly it shows (its window becomes the active one).
             if (model.GetType() == (int)swDocumentTypes_e.swDocDRAWING)
             {
                 var shown = ModelOfDrawing(model);
                 if (shown == null) { Ask("This drawing shows no part or assembly.", MessageBoxButtons.OK, MessageBoxIcon.Exclamation); return; }
-                try { int err = 0; _sw.ActivateDoc2(shown.GetTitle(), true, ref err); } catch { /* send it without its own window */ }
+                // SolidWorks can take minutes to bring up the window of a large assembly: the progress window is there
+                // from the first moment (it paints on its own thread), and the log says how long it took.
+                string shownTitle = CleanTitle(shown.GetTitle());
+                using (var prog = new ProgressForm("RouteFab - sending " + shownTitle))
+                {
+                    KeepAbove(prog);
+                    prog.Step(2, "Opening " + shownTitle + ", the model of this drawing...", "SolidWorks is loading it. A large assembly can take a few minutes.");
+                    var watch = Stopwatch.StartNew();
+                    try { int err = 0; _sw.ActivateDoc2(shown.GetTitle(), true, ref err); } catch { /* send it without its own window */ }
+                    Log.Write("send: the model of the drawing (" + shownTitle + ") was brought up in " + watch.ElapsedMilliseconds + " ms");
+                    prog.Hide();
+                }
                 model = shown;
             }
             // An assembly: everything goes in one step (data + a flat pattern of every sheet metal part) - see AssemblySend.cs.
@@ -113,7 +126,7 @@ namespace LaserCAM.SolidWorks
             // bending, STEP and data file like an assembly does). Only the silent quote without the browser (OPEN_APP off)
             // still uses the older single-part steps below.
             if (_s.OPEN_APP) { RunAssembly(model); return; }
-            // No Odoo address and no Odoo key = LaserCAM only: no product list, nothing read from or written to Odoo.
+            // No Odoo address and no Odoo key = RouteFab only: no product list, nothing read from or written to Odoo.
             _useOdoo = !(string.IsNullOrEmpty((_s.ODOO_URL ?? "").Trim()) && string.IsNullOrEmpty((_s.ODOO_API_KEY ?? "").Trim()));
             if (!_useOdoo && !LcKeySet)
             {
@@ -169,7 +182,7 @@ namespace LaserCAM.SolidWorks
             int pid = 0;
             bool created = false;
             int templateTmpl = 0;   // chosen TEMPLATE product (template id): its BOM sheet gives material/thickness/sheet
-            SendAction action = SendAction.LaserCAM;
+            SendAction action = SendAction.RouteFab;
             bool fDxf = false, fStep = false, fPdf = false, fCad = false;
             // The Send dialog (always with Odoo): what to do + files + the Odoo product / template list.
             if (_useOdoo)
@@ -183,12 +196,12 @@ namespace LaserCAM.SolidWorks
                 if (dr != DialogResult.OK || pick.Mode == PickMode.Cancel) return;
                 prog.Step(20, "Odoo product chosen...");
                 action = pick.Action; fDxf = pick.SendDxf; fStep = pick.SendStep; fPdf = pick.SendPdf; fCad = pick.SendCad;
-                _s.SEND_MODE = action == SendAction.OdooFiles ? "odoo" : action == SendAction.LaserCamOnly ? "lasercam-only" : "lasercam";
-                if (action != SendAction.LaserCamOnly) { _s.ATTACH_DXF = fDxf; _s.ATTACH_STEP = fStep; _s.ATTACH_PDF = fPdf; _s.ATTACH_CAD = fCad; }
+                _s.SEND_MODE = action == SendAction.OdooFiles ? "odoo" : action == SendAction.RouteFabOnly ? "routefab-only" : "routefab";
+                if (action != SendAction.RouteFabOnly) { _s.ATTACH_DXF = fDxf; _s.ATTACH_STEP = fStep; _s.ATTACH_PDF = fPdf; _s.ATTACH_CAD = fCad; }
                 try { _s.Save(); } catch { }
-                if (action == SendAction.LaserCamOnly)
+                if (action == SendAction.RouteFabOnly)
                 {
-                    // "LaserCAM only" in the Send dialog: no product is picked or created, and from here on nothing is
+                    // "RouteFab only" in the Send dialog: no product is picked or created, and from here on nothing is
                     // read from or written to Odoo - the same path as with empty Odoo settings.
                     _useOdoo = false; pid = 0;
                 }
@@ -218,7 +231,7 @@ namespace LaserCAM.SolidWorks
             }
             if (action == SendAction.OdooFiles)
             {
-                // Direct send: export the ticked files and attach them to the product. No nesting, no LaserCAM job.
+                // Direct send: export the ticked files and attach them to the product. No nesting, no RouteFab job.
                 string attachedDirect = UploadAttachments(model, number, prog, fDxf, fStep, fPdf, fCad);
                 prog.Step(100, "Done.");
                 Info("Odoo product " + (created ? "CREATED" : "updated") + ": " + number + "\n\nAttached: " + (attachedDirect == "" ? "nothing (no file could be exported)" : attachedDirect), "RouteFab -> Odoo");
@@ -261,7 +274,7 @@ namespace LaserCAM.SolidWorks
                     double.TryParse(Prompt("Sheet metal thickness not found. Enter thickness in mm:", "2").Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out thick);
                     if (thick <= 0) return;
                 }
-                material = CustomProp(model, "LC_Material");   // optional override: LaserCAM material name/alias
+                material = CustomProp(model, "LC_Material");   // optional override: RouteFab material name/alias
                 if (material == "")
                 {
                     string db;
@@ -279,11 +292,11 @@ namespace LaserCAM.SolidWorks
 
             // 1. Flat pattern DXF
             prog.Step(40, "Exporting the flat pattern DXF...");
-            string dxfPath = Path.Combine(Path.GetTempPath(), "lasercam_" + SafeName(number) + ".dxf");
+            string dxfPath = Path.Combine(Path.GetTempPath(), "routefab_" + SafeName(number) + ".dxf");
             if (!ExportFlatDxf(model, dxfPath)) { Err("Flat pattern DXF export failed (does the part have a flat pattern?)."); return; }
             string dxf = File.ReadAllText(dxfPath, Encoding.UTF8);
 
-            // 2. LaserCAM
+            // 2. RouteFab
             var part = new Dictionary<string, object>
             {
                 { "id", number }, { "name", title }, { "dxf", dxf }, { "quantity", _s.QUANTITY },
@@ -308,12 +321,12 @@ namespace LaserCAM.SolidWorks
                     body["odoo"] = od;
                 }
                 if (_sheetProductId > 0) body["sheetProductId"] = _sheetProductId;
-                if (_s.WAIT_FOR_RESULT) body["wait"] = true;   // LaserCAM shows "Send result to SolidWorks" only then
-                // The part's drawing (<part>.SLDDRW next to it) travels as PDF: LaserCAM checks the holes and threads against it.
+                if (_s.WAIT_FOR_RESULT) body["wait"] = true;   // RouteFab shows "Send result to SolidWorks" only then
+                // The part's drawing (<part>.SLDDRW next to it) travels as PDF: RouteFab checks the holes and threads against it.
                 try
                 {
                     prog.Step(50, "Exporting the drawing to PDF (when the part has one)...");
-                    string drwDir = Path.Combine(Path.GetTempPath(), "lasercam_assembly");
+                    string drwDir = Path.Combine(Path.GetTempPath(), "routefab_assembly");
                     Directory.CreateDirectory(drwDir);
                     string drwPdf = DrawingPdfOf(model.GetPathName() ?? "", drwDir);
                     if (drwPdf != "")
@@ -364,7 +377,7 @@ namespace LaserCAM.SolidWorks
             if (_s.OPEN_APP) { perSheet = Json.Num(resp, "sheets"); algo = "sheets used in RouteFab"; }
             string warn = string.Join("; ", Array.ConvertAll(Json.Arr(resp.ContainsKey("warnings") ? resp["warnings"] : null), w => Convert.ToString(w)));
 
-            // 3. Odoo: write results (skipped when LaserCAM already saved to Odoo itself)
+            // 3. Odoo: write results (skipped when RouteFab already saved to Odoo itself)
             bool odooByApp = _s.OPEN_APP && resp.ContainsKey("odooDone") && resp["odooDone"] != null;
             if (_useOdoo && !odooByApp)
             {
@@ -415,7 +428,7 @@ namespace LaserCAM.SolidWorks
             if (withDxf)
             {
                 prog.Step(40, "Exporting the flat pattern DXF...");
-                string dxfPath = Path.Combine(Path.GetTempPath(), "lasercam_" + stem + ".dxf");
+                string dxfPath = Path.Combine(Path.GetTempPath(), "routefab_" + stem + ".dxf");
                 if (ExportFlatDxf(model, dxfPath)) files.Add(new KeyValuePair<string, string>(stem + ".dxf", dxfPath));
             }
             if (withCad)
@@ -425,7 +438,7 @@ namespace LaserCAM.SolidWorks
             if (withStep)
             {
                 prog.Step(72, "Exporting STEP...");
-                string stepPath = Path.Combine(Path.GetTempPath(), "lasercam_" + stem + ".step");
+                string stepPath = Path.Combine(Path.GetTempPath(), "routefab_" + stem + ".step");
                 try
                 {
                     if (File.Exists(stepPath)) File.Delete(stepPath);
@@ -441,7 +454,7 @@ namespace LaserCAM.SolidWorks
                 if (File.Exists(drwPath))
                 {
                     prog.Step(78, "Exporting the drawing to PDF...", Path.GetFileName(drwPath));
-                    string pdfPath = Path.Combine(Path.GetTempPath(), "lasercam_" + stem + ".pdf");
+                    string pdfPath = Path.Combine(Path.GetTempPath(), "routefab_" + stem + ".pdf");
                     try
                     {
                         if (File.Exists(pdfPath)) File.Delete(pdfPath);
@@ -538,7 +551,7 @@ namespace LaserCAM.SolidWorks
                 if (plane == null || plane.Length < 6) return false;
                 double[] n = UnitVec(new[] { plane[0], plane[1], plane[2] });
                 if (n == null) return false;
-                // Any direction in the plane serves as X: LaserCAM lays the part out itself.
+                // Any direction in the plane serves as X: RouteFab lays the part out itself.
                 double[] x = UnitVec(CrossVec(Math.Abs(n[2]) < 0.9 ? new double[] { 0, 0, 1 } : new double[] { 1, 0, 0 }, n));
                 if (x == null) return false;
                 double[] y = CrossVec(n, x);
@@ -572,7 +585,7 @@ namespace LaserCAM.SolidWorks
         /// chooses the type at the start of a send (AskPartTypes); "sheet part" chosen: the thickness
         /// is the measured one when the body allowed it, else the "Thickness" property. Only where nobody was asked
         /// (the silent quote) the property decides as before.
-        /// LaserCAM applies the same rules to the data file (assembly/fromSolidworks.ts).
+        /// RouteFab applies the same rules to the data file (assembly/fromSolidworks.ts).
         /// </summary>
         static double SheetThickness(IModelDoc2 model)
         {

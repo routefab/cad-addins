@@ -1,10 +1,10 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     /// <summary>
-    /// A message for the user while another program is in front (LaserCAM has just opened in the browser): the
+    /// A message for the user while another program is in front (RouteFab has just opened in the browser): the
     /// SolidWorks button in the taskbar flashes until SolidWorks comes to the front, and the message, owned by the
     /// SolidWorks window, is then right there, not only reachable with Alt+Tab.
     /// </summary>

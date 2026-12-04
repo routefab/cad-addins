@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     /// <summary>
-    /// "Did this part change?" decided from what makes its flat pattern, read from the data the add-in dumps for LaserCAM:
+    /// "Did this part change?" decided from what makes its flat pattern, read from the data the add-in dumps for RouteFab:
     /// the feature tree (type and name of every real feature) and the sheet metal parameters (thickness, radius,
     /// K-factor or bend allowance, every bend, the flat pattern options). The shape itself is added by the caller
     /// (mass properties of the bodies).

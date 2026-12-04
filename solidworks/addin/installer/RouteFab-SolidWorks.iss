@@ -1,13 +1,13 @@
-; LaserCAM SolidWorks add-in installer (Inno Setup 6).
-; Build: ISCC.exe LaserCAM-SolidWorks.iss  ->  Output\LaserCAM-SolidWorks-Setup-<version>.exe
-; What it does: copies bin\ to Program Files\LaserCAM\SolidWorks, registers the add-in with RegAsm /codebase
+; RouteFab SolidWorks add-in installer (Inno Setup 6).
+; Build: ISCC.exe RouteFab-SolidWorks.iss  ->  Output\RouteFab-SolidWorks-Setup-<version>.exe
+; What it does: copies bin\ to Program Files\RouteFab\SolidWorks, registers the add-in with RegAsm /codebase
 ; (writes the SolidWorks add-in keys + load at startup), adds an uninstaller. SolidWorks must be closed.
 
-#define AppName "LaserCAM for SolidWorks"
+#define AppName "RouteFab for SolidWorks"
 #define AppVersion "1.0.3"
 #define Publisher "UCASE MB"
 #define AppUrl "https://laser.ucase.eu"
-#define DllName "LaserCAM.SolidWorks.dll"
+#define DllName "RouteFab.SolidWorks.dll"
 #define RegAsm "{win}\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe"
 
 [Setup]
@@ -18,12 +18,12 @@ AppVerName={#AppName} {#AppVersion}
 AppPublisher={#Publisher}
 AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}
-DefaultDirName={autopf}\LaserCAM\SolidWorks
+DefaultDirName={autopf}\RouteFab\SolidWorks
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-DefaultGroupName=LaserCAM
+DefaultGroupName=RouteFab
 OutputDir=Output
-OutputBaseFilename=LaserCAM-SolidWorks-Setup-{#AppVersion}
+OutputBaseFilename=RouteFab-SolidWorks-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
@@ -53,14 +53,14 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Filename: "{#RegAsm}"; Parameters: "/codebase ""{app}\{#DllName}"""; StatusMsg: "Registering the SolidWorks add-in..."; Flags: runhidden waituntilterminated
 
 [UninstallRun]
-Filename: "{#RegAsm}"; Parameters: "/unregister ""{app}\{#DllName}"""; RunOnceId: "UnregLaserCAM"; Flags: runhidden waituntilterminated
+Filename: "{#RegAsm}"; Parameters: "/unregister ""{app}\{#DllName}"""; RunOnceId: "UnregRouteFab"; Flags: runhidden waituntilterminated
 
 [Registry]
 ; Belt and braces: the same keys RegisterFunction writes, so the add-in is listed and loads at startup even if
 ; the elevated RegAsm ran under a different user hive. GUID must match AddIn.cs.
 Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"; ValueType: dword; ValueName: ""; ValueData: 1; Flags: uninsdeletekey
-Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"; ValueType: string; ValueName: "Title"; ValueData: "LaserCAM"
-Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"; ValueType: string; ValueName: "Description"; ValueData: "LaserCAM: send the sheet metal flat pattern to LaserCAM and Odoo"
+Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"; ValueType: string; ValueName: "Title"; ValueData: "RouteFab"
+Root: HKLM; Subkey: "SOFTWARE\SolidWorks\Addins\{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"; ValueType: string; ValueName: "Description"; ValueData: "RouteFab: send the sheet metal flat pattern to RouteFab and Odoo"
 Root: HKCU; Subkey: "Software\SolidWorks\AddInsStartup\{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"; ValueType: dword; ValueName: ""; ValueData: 1; Flags: uninsdeletekey
 
 [Code]

@@ -1,5 +1,5 @@
 @echo off
-rem Builds LaserCAM.SolidWorks.dll with the C# compiler that ships with Windows (.NET Framework 4.x).
+rem Builds RouteFab.SolidWorks.dll with the C# compiler that ships with Windows (.NET Framework 4.x).
 rem No Visual Studio needed. Run from this folder on a PC that has the SolidWorks interop DLLs in lib\.
 setlocal
 cd /d "%~dp0"
@@ -26,7 +26,7 @@ rem The interop assemblies ship next to the add-in DLL (redistributable; the 201
 copy /y lib\SolidWorks.Interop.sldworks.dll bin\ >nul
 copy /y lib\SolidWorks.Interop.swconst.dll bin\ >nul
 copy /y lib\SolidWorks.Interop.swpublished.dll bin\ >nul
-"%CSC%" /nologo /target:library /platform:anycpu /optimize+ /win32icon:icons\ucase.ico /out:bin\LaserCAM.SolidWorks.dll ^
+"%CSC%" /nologo /target:library /platform:anycpu /optimize+ /win32icon:icons\ucase.ico /out:bin\RouteFab.SolidWorks.dll ^
   /r:lib\SolidWorks.Interop.sldworks.dll /r:lib\SolidWorks.Interop.swconst.dll /r:lib\SolidWorks.Interop.swpublished.dll ^
   /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Security.dll ^
   /recurse:src\*.cs
@@ -34,9 +34,9 @@ if errorlevel 1 (
   echo BUILD FAILED
   exit /b 1
 )
-if "%LASERCAM_SIGN%"=="1" if exist "%~dp0..\..\tools\sign.cmd" (
-  call "%~dp0..\..\tools\sign.cmd" bin\LaserCAM.SolidWorks.dll || exit /b 1
+if "%ROUTEFAB_SIGN%"=="1" if exist "%~dp0..\..\tools\sign.cmd" (
+  call "%~dp0..\..\tools\sign.cmd" bin\RouteFab.SolidWorks.dll || exit /b 1
 )
 echo.
-echo Built bin\LaserCAM.SolidWorks.dll + SolidWorks.Interop.*.dll ^(runs on SolidWorks 2016 and newer^)
+echo Built bin\RouteFab.SolidWorks.dll + SolidWorks.Interop.*.dll ^(runs on SolidWorks 2016 and newer^)
 echo Next: run install.cmd as Administrator.

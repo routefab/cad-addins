@@ -7,7 +7,7 @@ a **RouteFab** tab in the CommandManager (part documents) and a **RouteFab** men
   takes material / thickness / sheet from the product's BOM sheet line (or the template product's),
   exports the flat pattern DXF, creates a RouteFab job and opens it in the browser. "Save to Odoo" in
   RouteFab writes weight, DXF, BOM sheet quantity, work center "Laser <code>" and the laser operation.
-- **Settings...** - keys, Odoo address, defaults. Stored in `%APPDATA%\LaserCAM\solidworks-settings.json`
+- **Settings...** - keys, Odoo address, defaults. Stored in `%APPDATA%\RouteFab\solidworks-settings.json`
   (never in the code). Keys are masked in the dialog.
 
 Works on **SolidWorks 2016 and newer** (64-bit): it is compiled against the 2016 interop assemblies, which ship
@@ -22,7 +22,7 @@ addin/
   src/          C# sources (AddIn.cs, Exporter.cs, Http.cs, Settings.cs, SettingsForm.cs)
   icons/        toolbar bitmaps (16/24 px strips, RGB 192,192,192 = transparent)
   lib/          SolidWorks.Interop.*.dll - copy from your SolidWorks (see Build)
-  bin/          build output: LaserCAM.SolidWorks.dll + SolidWorks.Interop.*.dll + icons/
+  bin/          build output: RouteFab.SolidWorks.dll + SolidWorks.Interop.*.dll + icons/
   build.cmd     compile with the C# compiler that ships with Windows (no Visual Studio needed)
   install.cmd   register the add-in (run as Administrator)
   uninstall.cmd unregister
@@ -34,7 +34,7 @@ addin/
    `C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist\SolidWorks.Interop.sldworks.dll`,
    `...\SolidWorks.Interop.swconst.dll`, `...\SolidWorks.Interop.swpublished.dll`.
    Use the **oldest** SolidWorks version you want to support (2016). The DLLs are only needed to compile.
-2. Double-click `build.cmd`. Output: `bin\LaserCAM.SolidWorks.dll`.
+2. Double-click `build.cmd`. Output: `bin\RouteFab.SolidWorks.dll`.
 
 Visual Studio users: create a Class Library (.NET Framework 4.5.2), add `src\*.cs`, reference the three
 interop DLLs with *Embed Interop Types = False* (Copy Local = True), plus System.Windows.Forms, System.Drawing,
@@ -42,25 +42,25 @@ System.Web.Extensions. Register for COM interop is NOT needed (install.cmd does 
 
 ## Install (every user PC) - one file
 
-Preferred: the combined **`installer\Output\LaserCAM-Setup-<version>.exe`** in the repo root `installer\`
+Preferred: the combined **`installer\Output\UCASE-RouteFab-Setup-<version>.exe`** in the repo root `installer\`
 folder (SolidWorks + Fusion in one setup, auto-detects the CADs; see `installer\README.md`). The SolidWorks-only
 setup below still works.
 
 
-Run **`installer\Output\LaserCAM-SolidWorks-Setup-<version>.exe`** (close SolidWorks first, it checks).
-It copies the add-in to `C:\Program Files\LaserCAM\SolidWorks`, registers it (RegAsm + SolidWorks add-in keys,
+Run **`installer\Output\RouteFab-SolidWorks-Setup-<version>.exe`** (close SolidWorks first, it checks).
+It copies the add-in to `C:\Program Files\RouteFab\SolidWorks`, registers it (RegAsm + SolidWorks add-in keys,
 load at startup) and adds "RouteFab for SolidWorks" to Programs and Features for uninstall. Then start
 SolidWorks, open a sheet metal part, click **Send to RouteFab**: the first click opens the Settings dialog and asks
 for the RouteFab key (LC_PID, LC_KEY) and the Odoo API key once. Done.
 
 Build the installer: install Inno Setup 6 (`winget install JRSoftware.InnoSetup`), run `build.cmd`, then
-`ISCC.exe installer\LaserCAM-SolidWorks.iss`. Output in `installer\Output\`. For customers sign the EXE and
+`ISCC.exe installer\RouteFab-SolidWorks.iss`. Output in `installer\Output\`. For customers sign the EXE and
 the DLL with a code-signing certificate, otherwise SmartScreen shows "Unknown publisher" on first run.
 
 ## Manual install (without the installer)
 
 1. Close SolidWorks. Copy the whole `addin` folder (at least `bin\`, `install.cmd`, `uninstall.cmd`)
-   to a permanent place, e.g. `C:\Program Files\LaserCAM\SolidWorks\`.
+   to a permanent place, e.g. `C:\Program Files\RouteFab\SolidWorks\`.
 2. Right-click `install.cmd` - **Run as administrator**. It runs `RegAsm /codebase` and writes the
    SolidWorks add-in registry keys (`HKLM\SOFTWARE\SolidWorks\Addins\{GUID}` and the per-user startup key).
 3. Start SolidWorks: Tools - Add-Ins - **RouteFab** is listed and checked (Start Up too).
@@ -115,7 +115,7 @@ to Odoo itself, and copies `LC_NetKg`, `LC_UsedKg`, `LC_CutSec`, `LC_Price` into
 
 A tab in the SolidWorks task pane with what the vault holds: products, the assemblies and parts under them, the
 revision and the owner of each. It works the way SolidWorks Workgroup PDM did - no server, a shared folder
-(setting `PDM_VAULT`); your copies live in your working folder (`PDM_WORKDIR`, default `Documents\LaserCAM Vault`).
+(setting `PDM_VAULT`); your copies live in your working folder (`PDM_WORKDIR`, default `Documents\RouteFab Vault`).
 
 - **Open** - the SolidWorks file is copied into the working folder (for an assembly, the files of everything inside
   too) and SolidWorks opens the copy - read-only unless you own the item. The vault's own files are never edited.
@@ -141,11 +141,11 @@ From 1.4.0 the add-in tells you when a newer version is available. After a comma
 (`<LC_API>/addins/version`) at most once a day, on a background thread; the request carries no data about you,
 your PC or your files. If a newer version exists you are asked once whether to open the download - nothing is
 downloaded or installed without your click, and "No" is remembered for a week. Switch it off with
-`CHECK_UPDATES` in Settings. The check and your answer are kept in `%APPDATA%\LaserCAM\update-check.json`.
+`CHECK_UPDATES` in Settings. The check and your answer are kept in `%APPDATA%\RouteFab\update-check.json`.
 
 ## Security
 
-Keys live only in `%APPDATA%\LaserCAM\solidworks-settings.json` on the user's PC. Odoo credentials travel
+Keys live only in `%APPDATA%\RouteFab\solidworks-settings.json` on the user's PC. Odoo credentials travel
 with the job to the RouteFab server, are kept in server memory while the job lives (2 h) and are never
 returned to the browser. Never paste the Odoo API key into screenshots or chat.
 

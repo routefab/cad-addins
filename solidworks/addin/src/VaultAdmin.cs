@@ -29,7 +29,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public sealed class VaultAccess
     {
@@ -782,11 +782,11 @@ namespace LaserCAM.SolidWorks
         /// send with it: the document and its STEP / DXF / PDF become one revision.</summary>
         public static KeyValuePair<int, List<string>> CheckinWorkWithSent(VaultRef vault, string name, string workDir, string user, string note = "", bool keep = false,
             Dictionary<string, string> files = null, List<KeyValuePair<string, double>> children = null, bool major = false,
-            IEnumerable<string> take = null, List<VaultLeft> left = null, string at = null)
+            IEnumerable<string> take = null, List<VaultLeft> left = null, string at = null, string cadVersion = null)
         {
             var all = files == null ? new Dictionary<string, string>() : new Dictionary<string, string>(files);
             foreach (var s in SentExports(vault, workDir, name)) if (!all.ContainsKey(s.Kind)) all[s.Kind] = s.Path;
-            var done = CheckinWork(vault, name, workDir, user, note, keep, at, all, children, major, take, left);
+            var done = CheckinWork(vault, name, workDir, user, note, keep, at, all, children, major, take, left, cadVersion);
             NoteSent(vault, user, SentExports(vault, workDir, name, false));
             return done;
         }

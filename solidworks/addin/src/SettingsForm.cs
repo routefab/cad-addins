@@ -5,7 +5,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public class SettingsForm : Form
     {
@@ -27,14 +27,14 @@ namespace LaserCAM.SolidWorks
             { "TEMPLATE_NUMBER", "Product whose BOM sheet is used when the part has no BOM" },
             { "USE_ODOO_SHEET", "Material / thickness / sheet from the Odoo BOM sheet line" },
             { "ALWAYS_PICK_PRODUCT", "(not used since 1.0.9 - the Send dialog always opens)" },
-            { "SEND_MODE", "Last choice in the Send dialog: lasercam-only | lasercam | odoo" },
+            { "SEND_MODE", "Last choice in the Send dialog: routefab-only | routefab | odoo" },
             { "ATTACH_DXF", "Send dialog default: DXF flat pattern" },
             { "ATTACH_STEP", "Send dialog default: STEP export" },
             { "ATTACH_PDF", "Send dialog default: drawing (<part>.SLDDRW) as PDF" },
             { "ATTACH_CAD", "Send dialog default: the part file (.SLDPRT)" },
             { "EXPORT_STEP", "Assembly: export a STEP of every sheet metal part and send it to RouteFab" },
             { "PDM_VAULT", "Vault folder (shared; parts and assemblies with revisions and owners); empty = no vault" },
-            { "PDM_WORKDIR", "Working folder: copies of files opened from the vault; empty = Documents\\LaserCAM Vault" },
+            { "PDM_WORKDIR", "Working folder: copies of files opened from the vault; empty = Documents\\RouteFab Vault" },
             { "DEFAULT_GAS", "O2 / N2 / air (LC_Gas part property overrides)" },
             { "SHEET_W", "Default sheet width, mm" },
             { "SHEET_H", "Default sheet height, mm" },

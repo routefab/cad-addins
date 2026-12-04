@@ -12,7 +12,7 @@ using System.Reflection;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public class Inspector
     {
@@ -38,11 +38,11 @@ namespace LaserCAM.SolidWorks
         {
             // The shapes are measured once per command: the command that calls this clears them first (ShapeReader.Reset).
             var root = new Dictionary<string, object>();
-            root["format"] = "lasercam-solidworks-dump";
+            root["format"] = "solidworks-dump";
             root["version"] = 1;
             root["units"] = "raw SolidWorks API values: lengths in metres, angles in radians";
             root["addin"] = typeof(Inspector).Assembly.GetName().Version.ToString();
-            // What the Odoo number is (setting ODOO_NUMBER_FROM): LaserCAM then reads the numbers the same way.
+            // What the Odoo number is (setting ODOO_NUMBER_FROM): RouteFab then reads the numbers the same way.
             if (!string.IsNullOrEmpty(OdooCodeFrom)) root["odooCodeFrom"] = OdooCodeFrom;
             Put(root, "solidworks", () => _sw.RevisionNumber());
             root["exportedAt"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
@@ -89,7 +89,7 @@ namespace LaserCAM.SolidWorks
             {
                 Put(d, "material", () => { string db; string name = part.GetMaterialPropertyName2("", out db); return new Dictionary<string, object> { { "name", name }, { "database", db } }; });
                 // The material can differ per configuration (the real one is in the bent configuration the assembly uses;
-                // the flat-pattern configuration often keeps an old one). LaserCAM decides which to take.
+                // the flat-pattern configuration often keeps an old one). RouteFab decides which to take.
                 Put(d, "materialByConfiguration", () =>
                 {
                     var all = new Dictionary<string, object>();
@@ -115,7 +115,7 @@ namespace LaserCAM.SolidWorks
                     return list;
                 });
                 // What the part is by its geometry: plate, tube, turned, milled (ShapeClassifier.cs; sizes in mm). The one
-                // judgement in this file - LaserCAM uses it only for a part without a sheet metal feature and shows it as a note.
+                // judgement in this file - RouteFab uses it only for a part without a sheet metal feature and shows it as a note.
                 Put(d, "shape", () => ShapeReader.Of(model).ToJson());
                 Put(d, "toolboxPartType", () => model.Extension.ToolboxPartType);   // 0 = not a Toolbox part
             }

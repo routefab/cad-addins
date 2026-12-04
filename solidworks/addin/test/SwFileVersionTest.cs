@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
 static class SwFileVersionTest
 {
@@ -93,6 +93,28 @@ static class SwFileVersionTest
             File.SetAttributes(copied, FileAttributes.Normal); File.WriteAllText(copied, "somebody works on it");
             Check("a copy made writable and changed is left as it is", Vault.CopyAtRevision(vault, "1000-PLATE", 1, apart, "tester", new[] { "cad" })[0].State == "kept" && File.ReadAllText(copied) == "somebody works on it");
             Check("the vault's own files stay as they were", Vault.S(Vault.D(Vault.ReadItem(vault, "1000-PLATE")["source"]), "cadVersion") == "2026" && Vault.I(Vault.ReadItem(vault, "1000-PLATE"), "rev") == 3);
+
+            // older tools wrote the number of the running program ("24.5.0") where the release year of the file is kept
+            Check("only a year counts as the release of a file", SwFileVersion.Year("2016") == "2016" && SwFileVersion.Year("24.5.0") == "" && SwFileVersion.Year("") == "" && SwFileVersion.Year(null) == "");
+            Check("the number of the program is shown as its year", SwFileVersion.Label("solidworks", "24.5.0") == "SolidWorks 2016", SwFileVersion.Label("solidworks", "24.5.0"));
+
+            // a document the vault already holds, checked in from the working folder: the release goes in with the new revision
+            string work2 = Path.Combine(root, "work2");
+            Directory.CreateDirectory(work2);
+            var held = entry(""); held.Name = "1003-HELD"; held.Item["name"] = "1003-HELD";
+            held.Source = new Dictionary<string, object> { { "cad", "solidworks" }, { "cadVersion", "24.5.0" }, { "config", "Default" } };
+            string heldPart = Path.Combine(work2, "1003-HELD.SLDPRT"), heldDxf = Path.Combine(work2, "1003-HELD.dxf");
+            File.WriteAllText(heldPart, "h"); held.Files["cad"] = heldPart;
+            Vault.Checkin(vault, new[] { held }, "tester", null, "put in by an older tool");
+            Vault.TakeOwnership(vault, "1003-HELD", "tester", work2);
+            File.WriteAllText(heldDxf, "flat of h");
+            Vault.CheckinWorkWithSent(vault, "1003-HELD", work2, "tester", "", false, new Dictionary<string, string> { { "cad", heldPart }, { "dxf", heldDxf } }, null, false, null, null, null, "2016");
+            var heldRecord = Vault.ReadItem(vault, "1003-HELD");
+            var heldHistory = Vault.A(heldRecord, "history");
+            Check("checked in from the working folder: the new revision says the release", heldHistory.Count == 2 && Vault.S(Vault.D(heldHistory[1]), "cadVersion") == "2016" && SwFileVersion.OfRevision(heldRecord, 2) == "SolidWorks 2016",
+                heldHistory.Count + " " + SwFileVersion.OfRevision(heldRecord, 2));
+            Check("the document says it too and keeps what else it knew", Vault.S(Vault.D(heldRecord["source"]), "cadVersion") == "2016" && Vault.S(Vault.D(heldRecord["source"]), "config") == "Default",
+                Vault.S(Vault.D(heldRecord["source"]), "cadVersion"));
 
             // a document put into the vault before the release was recorded: nothing is claimed for it
             var old = entry(""); old.Name = "1001-OLD"; old.Item["name"] = "1001-OLD"; old.Source.Remove("cadVersion");

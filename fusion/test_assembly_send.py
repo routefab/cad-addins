@@ -2,8 +2,8 @@
 """Tests of the Fusion add-in: sending an assembly and reading the vault, without Fusion.
 
 The Fusion model is made of plain stand-in objects (a component, its occurrences, bodies); the vault is a real folder
-in a temporary place, in the format the vault itself writes; the network and the windows are stand-ins (as in test_lasercam_addin.py).
-Run (from LaserCAM/):  python fusion/test_assembly_send.py
+in a temporary place, in the format the vault itself writes; the network and the windows are stand-ins (as in test_routefab_addin.py).
+Run (from the project folder):  python fusion/test_assembly_send.py
 """
 import base64
 import json
@@ -14,8 +14,8 @@ import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_lasercam_addin import LC, ODOO, World, load_addin   # noqa: E402
-from test_lasercam_addin import Comp as PartComp               # noqa: E402  (one sheet metal part)
+from test_routefab_addin import LC, ODOO, World, load_addin   # noqa: E402
+from test_routefab_addin import Comp as PartComp               # noqa: E402  (one sheet metal part)
 
 
 class Coll(list):
@@ -264,7 +264,7 @@ class Document(unittest.TestCase):
 
     def test_common_format_with_the_fusion_tree(self):
         doc, info = self.doc()
-        self.assertEqual((doc["format"], doc["version"], doc["root"]), ("lasercam-assembly", 1, "100-frame-sur"))
+        self.assertEqual((doc["format"], doc["version"], doc["root"]), ("cad-assembly", 1, "100-frame-sur"))
         self.assertEqual(doc["source"]["cad"], "fusion")
         self.assertEqual(doc["source"]["file"], "100-FRAME-SUR")
         by = {i["id"]: i for i in doc["items"]}
@@ -336,7 +336,7 @@ class Sending(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
         job = jobs[0]
         self.assertEqual((job["number"], job["source"]), ("100-FRAME-SUR", "Fusion"))
-        self.assertEqual(job["assembly"]["format"], "lasercam-assembly")
+        self.assertEqual(job["assembly"]["format"], "cad-assembly")
         self.assertEqual(job["assembly"]["root"], "100-frame-sur")
         self.assertEqual(job["sheet"], {"width": 1250.0, "height": 2500.0, "margin": 5.0})
         self.assertNotIn("odoo", job)
@@ -438,7 +438,7 @@ class Sending(unittest.TestCase):
         self.assertEqual(sorted(w.exported), ["100-FRAME-SUR v2", "101-PLATE", "110-SUB-DAZ", "120-NATIVE", "130-BLOCK", "hex nut_din_900-DIN934 M4"])
         self.assertIn("No vault", w.texts("msg")[-1])
 
-    def test_no_lasercam_key_no_sending(self):
+    def test_no_routefab_key_no_sending(self):
         w = AsmWorld({"PDM_VAULT": self.vault_dir}).click_send()
         self.assertEqual(w.posts("/job"), [])
         self.assertEqual(w.settings_opened, 1)
@@ -481,7 +481,7 @@ class SinglePartGoesTheSameRoad(unittest.TestCase):
         w = World(LC).click_send()
         self.assertEqual(w.texts("crash") + w.texts("err"), [])
         job = w.posts("/job")[0]
-        self.assertEqual(job["assembly"]["format"], "lasercam-assembly")
+        self.assertEqual(job["assembly"]["format"], "cad-assembly")
         self.assertEqual(len(job["assembly"]["items"]), 1)
         self.assertEqual(len(job["parts"]), 1)
         self.assertEqual(w.exported, ["Bracket v3"], "STEP from Fusion when the vault does not know the part")
@@ -528,7 +528,7 @@ class SinglePartGoesTheSameRoad(unittest.TestCase):
         job = w.posts("/job")[0]
         self.assertEqual(job["odoo"]["url"], ODOO["ODOO_URL"])
         self.assertIn("assembly", job)
-        self.assertEqual(w.odoo_calls, [], "the Odoo product is created by LaserCAM, not by the add-in - as when an assembly is sent")
+        self.assertEqual(w.odoo_calls, [], "the Odoo product is created by RouteFab, not by the add-in - as when an assembly is sent")
         self.assertIn("Odoo", w.texts("msg")[0])
 
     def test_files_straight_to_odoo_stay_as_they_were(self):

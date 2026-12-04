@@ -4,11 +4,22 @@
 // which had the tick box ODOO_NUMBER_IS_FILE_NAME, must keep its meaning.
 using System;
 using System.Collections.Generic;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
 static class SettingsTest
 {
     static int _failed, _run;
+
+    static bool CanReadOld(string stored)
+    {
+        try
+        {
+            System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(stored.Substring("dpapi:".Length)),
+                System.Text.Encoding.UTF8.GetBytes("LaserCAM-settings-v1"), System.Security.Cryptography.DataProtectionScope.CurrentUser);
+            return true;
+        }
+        catch { return false; }
+    }
 
     static void Check(string name, bool ok, string detail = "")
     {
@@ -38,6 +49,27 @@ static class SettingsTest
 
         // The "Read data..." button is hidden unless switched on in the settings.
         Check("the Read data button is hidden unless the setting is switched on", !new Settings().SHOW_READ_DATA && From(new Dictionary<string, object> { { "SHOW_READ_DATA", true } }).SHOW_READ_DATA);
+
+        // The new name (1.17): keys saved by an earlier version, protected under the earlier name, are still read;
+        // new ones are protected under the new name.
+        byte[] old = System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes("secret-1"),
+            System.Text.Encoding.UTF8.GetBytes("LaserCAM-settings-v1"), System.Security.Cryptography.DataProtectionScope.CurrentUser);
+        Check("a key saved by an earlier version is still read", Settings.Unprotect("dpapi:" + Convert.ToBase64String(old)) == "secret-1");
+        Check("a key saved now is read back", Settings.Unprotect(Settings.Protect("secret-2")) == "secret-2");
+        Check("a key saved now is not readable under the earlier name only", !CanReadOld(Settings.Protect("secret-3")));
+
+        // The own folders (AppFolders.cs): RouteFab, unless only the earlier LaserCAM one is there.
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lc-appfolders-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(root);
+        try
+        {
+            Check("a new PC: the RouteFab folder", AppFolders.Pick(root, "RouteFab", "LaserCAM") == System.IO.Path.Combine(root, "RouteFab"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "LaserCAM"));
+            Check("only the earlier folder is there (not moved): it is used", AppFolders.Pick(root, "RouteFab", "LaserCAM") == System.IO.Path.Combine(root, "LaserCAM"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "RouteFab"));
+            Check("both are there: the RouteFab one", AppFolders.Pick(root, "RouteFab", "LaserCAM") == System.IO.Path.Combine(root, "RouteFab"));
+        }
+        finally { try { System.IO.Directory.Delete(root, true); } catch { } }
 
         Console.WriteLine();
         Console.WriteLine(_failed == 0 ? "ALL " + _run + " PASSED" : _failed + " OF " + _run + " FAILED");

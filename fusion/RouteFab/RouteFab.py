@@ -8,7 +8,7 @@
 #       number (component Part Number).
 #    3. Odoo: finds the product by Internal Reference = number (creates it if missing),
 #       reads the BOM sheet line ("T x W x H") for material / thickness / sheet size.
-#    4. OPEN_APP = true: creates a LaserCAM job and opens it in the browser; the user nests
+#    4. OPEN_APP = true: creates a RouteFab job and opens it in the browser; the user nests
 #       there and clicks "Save to Odoo".
 #       OPEN_APP = false: silent /api/quote, then weight + DXF + quote summary are written
 #       to Odoo from here.
@@ -16,7 +16,7 @@
 #  Without Odoo (ODOO_URL and ODOO_API_KEY both empty, LC_PID + LC_KEY set): step 3 is skipped -
 #  thickness and material come from Fusion, the Part Number is optional, nothing touches Odoo.
 #
-#  Settings: %APPDATA%\LaserCAM\fusion-settings.json (command "RouteFab Settings").
+#  Settings: %APPDATA%\RouteFab\fusion-settings.json (command "RouteFab Settings").
 # ============================================================================
 import adsk.core
 import adsk.fusion
@@ -56,33 +56,43 @@ except ImportError:
 _app = None
 _ui = None
 _handlers = []          # keep handler references alive for the life of the add-in
-_token = ""             # LaserCAM session token (cached per Fusion session)
+_token = ""             # RouteFab session token (cached per Fusion session)
 
-ADDIN_NAME = "LaserCAM"
-CMD_SEND_ID = "LaserCAM_SendToOdoo"
-CMD_SETTINGS_ID = "LaserCAM_Settings"
-CMD_VAULT_ID = "LaserCAM_Vault"
+ADDIN_NAME = "RouteFab"
+CMD_SEND_ID = "RouteFab_SendToOdoo"
+CMD_SETTINGS_ID = "RouteFab_Settings"
+CMD_VAULT_ID = "RouteFab_Vault"
 ALL_CMD_IDS = (CMD_SEND_ID, CMD_VAULT_ID, CMD_SETTINGS_ID)
-PANEL_ID = "LaserCAM_Panel"
+PANEL_ID = "RouteFab_Panel"
 PANEL_NAME = "RouteFab"
 WORKSPACE_ID = "FusionSolidEnvironment"
 TAB_IDS = ["SolidTab", "SheetMetalTab"]
 RESOURCES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources")
 
 # ---------------- SETTINGS ----------------
-SETTINGS_PATH = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "LaserCAM", "fusion-settings.json")
+APP_NAME, OLD_APP_NAME = "RouteFab", "LaserCAM"
+
+
+def own_folder(root, name, old):
+    """root/name, unless only the folder of a version before 1.17 (root/old) is there (not moved yet): then that one."""
+    new_dir, old_dir = os.path.join(root, name), os.path.join(root, old)
+    return old_dir if not os.path.isdir(new_dir) and os.path.isdir(old_dir) else new_dir
+
+
+SETTINGS_PATH = os.path.join(own_folder(os.environ.get("APPDATA", os.path.expanduser("~")), APP_NAME, OLD_APP_NAME), "fusion-settings.json")
 # ---- "a newer version is available" check (same rules as the SolidWorks add-in, UpdateCheck.cs) ----
-# Version of the installer this file ships in. MUST match AppVersion in installer/LaserCAM-Setup.iss
+# Version of the installer this file ships in. MUST match AppVersion in installer/RouteFab-Setup.iss
 # (checked by scripts/addins-version-check.mjs).
-SUITE_VERSION = "1.16.0"
+SUITE_VERSION = "1.17.1"
 UPDATE_STATE_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "update-check.json")
-RELEASES_PAGE = "https://github.com/kindiss/lasercam-cad-addins/releases/latest"
-OWN_URL_PREFIX = "https://github.com/kindiss/lasercam-cad-addins/releases/"
+RELEASES_PAGE = "https://github.com/routefab/cad-addins/releases/latest"
+# download links taken from the server's answer: only of this repository, under its address now or before it moved
+OWN_URL_PREFIXES = ("https://github.com/routefab/cad-addins/releases/", "https://github.com/kindiss/lasercam-cad-addins/releases/")
 DEFAULTS = {
     "LC_API": "https://laser.ucase.eu/api",
-    "CHECK_UPDATES": True,        # ask the LaserCAM server once a day whether a newer add-in version exists
-    "LC_PID": 0,                  # Odoo contact id (res.partner) that holds the LaserCAM plan
-    "LC_KEY": "",                 # LaserCAM key from that contact (x_studio_lasercam_key)
+    "CHECK_UPDATES": True,        # ask the RouteFab server once a day whether a newer add-in version exists
+    "LC_PID": 0,                  # Odoo contact id (res.partner) that holds the RouteFab plan
+    "LC_KEY": "",                 # RouteFab key from that contact (x_studio_lasercam_key)
     "ODOO_URL": "",               # your Odoo address, e.g. https://mycompany.odoo.com
     "ODOO_API_KEY": "",           # Odoo user API key (My Profile -> Account Security -> New API Key)
     "ODOO_DB": "",                # empty = default database (Odoo Online)
@@ -96,26 +106,30 @@ DEFAULTS = {
     "SPACING": 5.0,
     "PRICE_PER_KG": 0.9,
     "QUANTITY": 1,
-    "SEND_MODE": "lasercam",      # last choice in the Send dialog: lasercam-only | lasercam | odoo (files straight to the product)
+    "SEND_MODE": "routefab",      # last choice in the Send dialog: routefab-only | routefab | odoo (files straight to the product)
     "ATTACH_DXF": True,           # Send dialog defaults (direct send): DXF flat pattern
     "ATTACH_STEP": True,          # STEP export
     "ATTACH_CAD": True,           # Fusion archive (.f3d)
-    "OPEN_APP": True,             # true: open LaserCAM in the browser; false: silent /api/quote + write to Odoo from here
-    "SEND_ODOO_FROM_APP": True,   # true: LaserCAM's "Save to Odoo" writes to Odoo directly (credentials travel with the job)
+    "OPEN_APP": True,             # true: open RouteFab in the browser; false: silent /api/quote + write to Odoo from here
+    "SEND_ODOO_FROM_APP": True,   # true: RouteFab's "Save to Odoo" writes to Odoo directly (credentials travel with the job)
     "PDM_VAULT": "",              # folder of the shared vault (part data, flat patterns, drawings, STEP by part name); empty = none
-    "PDM_WORKDIR": "",            # where the copies of files opened from the vault are kept; empty = Documents\LaserCAM Vault
-    "EXPORT_STEP": True,          # sending an assembly: STEP of every made part and of the assemblies travels to LaserCAM
+    "PDM_WORKDIR": "",            # where the copies of files opened from the vault are kept; empty = Documents\RouteFab Vault
+    "EXPORT_STEP": True,          # sending an assembly: STEP of every made part and of the assemblies travels to RouteFab
 }
 SECRET_KEYS = ("LC_KEY", "ODOO_API_KEY")
 
 
 # ---- secrets at rest: Windows DPAPI (current user) via ctypes; "dpapi:<base64>" in the JSON ----
+# the same choices as versions before 1.17 stored them
+OLD_SEND_MODES = {"lasercam": "routefab", "lasercam-only": "routefab-only"}
+
 _SECRET_KEYS = ("LC_KEY", "ODOO_API_KEY")
 _DPAPI_PREFIX = "dpapi:"
-_DPAPI_ENTROPY = b"LaserCAM-settings-v1"
+_DPAPI_ENTROPY = b"RouteFab-settings-v1"
+_DPAPI_OLD_ENTROPY = b"LaserCAM-settings-v1"   # keys saved by versions before 1.17: still read, saved under the new one
 
 
-def _dpapi(data, protect):
+def _dpapi(data, protect, entropy=_DPAPI_ENTROPY):
     """CryptProtectData / CryptUnprotectData (Windows only). Returns bytes or None."""
     import ctypes
     import ctypes.wintypes as wt
@@ -129,7 +143,7 @@ def _dpapi(data, protect):
         buf = ctypes.create_string_buffer(b, len(b))
         return BLOB(len(b), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), buf
     inp, _keep1 = blob(data)
-    ent, _keep2 = blob(_DPAPI_ENTROPY)
+    ent, _keep2 = blob(entropy)
     out = BLOB()
     fn = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
     ok = fn(ctypes.byref(inp), None, ctypes.byref(ent), None, None, 0, ctypes.byref(out))
@@ -151,8 +165,12 @@ def protect_secret(plain):
 def unprotect_secret(stored):
     if not stored or not str(stored).startswith(_DPAPI_PREFIX):
         return stored or ""
-    raw = _dpapi(base64.b64decode(stored[len(_DPAPI_PREFIX):]), False)
-    return raw.decode("utf-8") if raw else ""   # other user / PC -> empty, the dialog asks again
+    data = base64.b64decode(stored[len(_DPAPI_PREFIX):])
+    for entropy in (_DPAPI_ENTROPY, _DPAPI_OLD_ENTROPY):
+        raw = _dpapi(data, False, entropy)
+        if raw:
+            return raw.decode("utf-8")
+    return ""   # other user / PC -> empty, the dialog asks again
 
 
 def load_settings():
@@ -268,7 +286,7 @@ def http(method, url, body=None, headers=None, timeout=600):
     """Returns (status, text). Never raises on HTTP errors; raises on network errors."""
     data = None
     # Cloudflare in front of laser.ucase.eu answers 403 to the default "Python-urllib" agent.
-    hdrs = {"Content-Type": "application/json", "User-Agent": "LaserCAM-Fusion/1.0", "Accept": "application/json"}
+    hdrs = {"Content-Type": "application/json", "User-Agent": "RouteFab-Fusion/1.0", "Accept": "application/json"}
     if headers:
         hdrs.update(headers)
     if body is not None:
@@ -289,7 +307,7 @@ def http(method, url, body=None, headers=None, timeout=600):
 
 
 # ---------------- newer version check ----------------
-# The add-in asks only the LaserCAM server (GET <LC_API>/addins/version), at most once a day and on a background
+# The add-in asks only the RouteFab server (GET <LC_API>/addins/version), at most once a day and on a background
 # thread. The request carries no data about the user, the PC or the files. The answer is kept in
 # update-check.json next to the settings; the offer is shown from that file at the end of a command.
 _VERSION_RE = re.compile(r"^\d+(\.\d+){1,3}$")
@@ -339,7 +357,7 @@ def known_update():
     if not _VERSION_RE.match(latest) or version_cmp(latest, SUITE_VERSION) <= 0:
         return None
     url = str(st.get("url") or "")
-    return latest, (url if url.startswith(OWN_URL_PREFIX) else RELEASES_PAGE)
+    return latest, (url if url.startswith(OWN_URL_PREFIXES) else RELEASES_PAGE)
 
 
 def refresh_update(s):
@@ -404,7 +422,7 @@ def after_command(s):
         pass
 
 
-# ---------------- LaserCAM ----------------
+# ---------------- RouteFab ----------------
 def ensure_token(s):
     global _token
     if _token:
@@ -426,7 +444,7 @@ def ensure_token(s):
 
 
 def lc_post(s, path, body):
-    """POST to LaserCAM with the bearer token; on 401 re-create the session once. Returns (status, text)."""
+    """POST to RouteFab with the bearer token; on 401 re-create the session once. Returns (status, text)."""
     global _token
     if not ensure_token(s):
         return None, ""
@@ -462,11 +480,11 @@ def odoo_http_message(s, status, resp, what):
 
 
 def odoo_blank(s):
-    """No Odoo address and no Odoo API key: the user works with LaserCAM only (no Odoo)."""
+    """No Odoo address and no Odoo API key: the user works with RouteFab only (no Odoo)."""
     return not str(s.get("ODOO_URL") or "").strip() and not str(s.get("ODOO_API_KEY") or "").strip()
 
 
-def lasercam_key_set(s):
+def routefab_key_set(s):
     return bool(str(s.get("LC_KEY") or "")) and to_int(s.get("LC_PID")) > 0
 
 
@@ -639,7 +657,7 @@ def upload_attachments(s, design, comp, body, tmpl, number, progress, with_dxf, 
     em = design.exportManager
     if with_dxf:
         progress(40, "Exporting the flat pattern DXF...")
-        path = os.path.join(tempfile.gettempdir(), "lasercam_" + stem + ".dxf")
+        path = os.path.join(tempfile.gettempdir(), "routefab_" + stem + ".dxf")
         try:
             fp = ensure_flat_pattern(comp, body)
             if export_flat_dxf(design, fp, path):
@@ -648,7 +666,7 @@ def upload_attachments(s, design, comp, body, tmpl, number, progress, with_dxf, 
             files.append((stem + ".dxf", None, str(e)))
     if with_cad:
         progress(72, "Exporting the Fusion archive (.f3d)...")
-        path = os.path.join(tempfile.gettempdir(), "lasercam_" + stem + ".f3d")
+        path = os.path.join(tempfile.gettempdir(), "routefab_" + stem + ".f3d")
         try:
             if os.path.isfile(path):
                 os.remove(path)
@@ -659,7 +677,7 @@ def upload_attachments(s, design, comp, body, tmpl, number, progress, with_dxf, 
             files.append((stem + ".f3d", None, str(e)))
     if with_step:
         progress(78, "Exporting STEP...")
-        path = os.path.join(tempfile.gettempdir(), "lasercam_" + stem + ".step")
+        path = os.path.join(tempfile.gettempdir(), "routefab_" + stem + ".step")
         try:
             if os.path.isfile(path):
                 os.remove(path)
@@ -853,10 +871,10 @@ def export_flat_dxf(design, flat_pattern, path):
 
 
 def set_attributes(comp, values):
-    """Results back into the component as attributes (group 'LaserCAM'); best effort."""
+    """Results back into the component as attributes (group 'RouteFab'); best effort."""
     try:
         for k, v in values.items():
-            comp.attributes.add("LaserCAM", k, str(v))
+            comp.attributes.add("RouteFab", k, str(v))
     except Exception:
         pass
 
@@ -908,7 +926,7 @@ def component_number(comp):
 
 
 def part_label(comp):
-    """Part id for LaserCAM without Odoo: the Part Number when it is really set, else the component name.
+    """Part id for RouteFab without Odoo: the Part Number when it is really set, else the component name.
     Never asks and never changes the component (the number is not needed without Odoo)."""
     stamp = r"^\d{4}-\d{2}-\d{2}"
     number = (comp.partNumber or "").strip()
@@ -921,7 +939,7 @@ def part_label(comp):
 def part_goes_as_product(s):
     """True when a single part is sent to RouteFab as a product of one part (the browser opens there). Then the part
     need not be Fusion sheet metal: its flat pattern comes from the vault when the vault has one, its STEP goes with it."""
-    return bool(s.get("OPEN_APP")) and lasercam_key_set(s)
+    return bool(s.get("OPEN_APP")) and routefab_key_set(s)
 
 
 def send_to_odoo(pick=None, pending=None):
@@ -952,10 +970,10 @@ def send_to_odoo(pick=None, pending=None):
                 "Convert the body (Sheet Metal -> Convert to Sheet Metal), or choose \"Send to RouteFab\"." % title)
         elif pick and pick.get("action") == "odoo":
             _direct_send(s, design, comp, body, title, number, progress, pick)
-        elif s.get("OPEN_APP") and lasercam_key_set(s):
+        elif s.get("OPEN_APP") and routefab_key_set(s):
             # One road, the same as in the SolidWorks add-in: a single part is the
             # product and its only part - the same data (threads, countersinks), drawing and STEP as with a whole
-            # assembly, and the product is set up and created in Odoo from LaserCAM, not from here.
+            # assembly, and the product is set up and created in Odoo from RouteFab, not from here.
             if pick and pick.get("mode") in ("product", "template"):
                 log("part send: the product row picked in the Send dialog (%s) is not used - RouteFab finds the Odoo product by the number"
                     % (pick.get("code") or pick.get("pid")))
@@ -1002,7 +1020,7 @@ def _resolve_product(s, comp, title, number, pick):
 
 
 def _direct_send(s, design, comp, body, title, number, progress, pick):
-    """Files straight to the Odoo product - no nesting, no LaserCAM job."""
+    """Files straight to the Odoo product - no nesting, no RouteFab job."""
     progress(10, "Looking up the Odoo product %s..." % number)
     try:
         pid, tmpl, number, created, _ = _resolve_product(s, comp, title, number, pick)
@@ -1020,7 +1038,7 @@ def _direct_send(s, design, comp, body, title, number, progress, pick):
 
 
 def _send_steps(s, design, comp, body, title, number, progress, pick=None, use_odoo=True):
-    """use_odoo False = LaserCAM only: thickness and material from Fusion, no Odoo product, nothing written to Odoo."""
+    """use_odoo False = RouteFab only: thickness and material from Fusion, no Odoo product, nothing written to Odoo."""
     progress(3, "Reading the component...")
 
     # 1. Flat pattern DXF (created first: the thickness fallback measures it)
@@ -1086,7 +1104,7 @@ def _send_steps(s, design, comp, body, title, number, progress, pick=None, use_o
     sh_h = sheet["h"] if sheet and sheet["h"] > 0 else to_float(s.get("SHEET_H"), 2500)
 
     progress(40, "Exporting the flat pattern DXF...")
-    dxf_path = os.path.join(tempfile.gettempdir(), "lasercam_" + safe_name(number) + ".dxf")
+    dxf_path = os.path.join(tempfile.gettempdir(), "routefab_" + safe_name(number) + ".dxf")
     try:
         if not export_flat_dxf(design, fp, dxf_path):
             err("Flat pattern DXF export failed (does the component have a flat pattern?).")
@@ -1097,7 +1115,7 @@ def _send_steps(s, design, comp, body, title, number, progress, pick=None, use_o
     with open(dxf_path, "r", encoding="utf-8", errors="replace") as f:
         dxf = f.read()
 
-    # 2. LaserCAM
+    # 2. RouteFab
     part = {"id": number, "name": title, "dxf": dxf, "quantity": to_int(s.get("QUANTITY"), 1),
             "thicknessMm": thick, "material": material, "gas": gas}
     if use_odoo:
@@ -1178,7 +1196,7 @@ def _send_steps(s, design, comp, body, title, number, progress, pick=None, use_o
     warn_text = ", ".join(str(w) for w in warnings) if isinstance(warnings, list) else str(warnings)
 
     if not use_odoo:
-        # LaserCAM only: the numbers go into the component and on screen, nothing is written to Odoo
+        # RouteFab only: the numbers go into the component and on screen, nothing is written to Odoo
         set_attributes(comp, {"LC_NetKg": net_kg, "LC_UsedKg": used_kg, "LC_CutSec": secs, "LC_Price": price})
         msg("RouteFab quote: %s\n\nThickness %s mm, %s, %s\nSheet %s x %s mm\nNet weight: %s kg\nWith waste: %s kg\n"
             "Cutting time: %s s\nPrice: %s EUR\nParts per sheet: %s (%s)%s"
@@ -1214,7 +1232,7 @@ def _send_steps(s, design, comp, body, title, number, progress, pick=None, use_o
 # ---------------- vault: part data shared between CAD systems ----------------
 # The vault is a plain folder (setting PDM_VAULT, usually on a shared drive) that holds every part and assembly once,
 # by name: its data (kind, number, material, thickness, bends, threads) and its files (STEP, flat pattern DXF,
-# drawing PDF). It is filled outside Fusion (LaserCAM pdm/pdm.mjs - e.g. from a product sent from SolidWorks) and only
+# drawing PDF). It is filled outside Fusion (RouteFab pdm/pdm.mjs - e.g. from a product sent from SolidWorks) and only
 # read here. A model that came into Fusion through STEP is plain solids: with the vault its parts keep everything the
 # original CAD system knew about them. Format: <vault>/vault.json (index) + <vault>/items/<name>/item.json.
 _VAULT_EXT_RE = re.compile(r"\.(sldprt|sldasm|slddrw|step|stp|dxf|pdf|f3d|f3z|iges|igs|x_t|x_b|sat)$", re.IGNORECASE)
@@ -1286,7 +1304,7 @@ def vault_file(vault, record, kind):
 
 # ---------------- assembly: the whole product in one click ----------------
 # The same road as the SolidWorks add-in: structure of the assembly + flat pattern of every sheet part + drawings +
-# STEP models -> one LaserCAM job; LaserCAM opens with the whole product and creates it in Odoo from there.
+# STEP models -> one RouteFab job; RouteFab opens with the whole product and creates it in Odoo from there.
 # The structure always comes from the Fusion model. Data and files of a part come from the vault when the part is
 # there, otherwise from Fusion (sheet metal rule, body material, flat pattern, STEP export).
 ASM_MAX_PARTS = 300                        # limits of the RouteFab server (and of the SolidWorks add-in)
@@ -1303,7 +1321,7 @@ LOG_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "fusion-addin.log")
 
 
 def log(text):
-    """One line into %APPDATA%\\LaserCAM\\fusion-addin.log (this PC only; no keys are ever written). When an assembly
+    """One line into %APPDATA%\\RouteFab\\fusion-addin.log (this PC only; no keys are ever written). When an assembly
     does not arrive as expected, this file tells what Fusion showed and what the vault knew. Never fails the command."""
     try:
         os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
@@ -1448,7 +1466,7 @@ _HOLE_TOL = 1e-4                           # cm: two faces lie on one axis / tou
 
 
 def thread_size(designation):
-    """Fusion's thread designation as LaserCAM names a thread: "M4x0.7" -> "M4" (the coarse pitch is not written,
+    """Fusion's thread designation as RouteFab names a thread: "M4x0.7" -> "M4" (the coarse pitch is not written,
     as in the SolidWorks data), "M8x1" stays, anything that is not metric is passed as Fusion names it."""
     s = str(designation or "").strip()
     m = re.match(r"^M\s*(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)$", s)
@@ -1695,7 +1713,7 @@ def _fusion_item(comp, name, is_asm):
 
 
 def asm_doc(nodes, root_uid, vault):
-    """The assembly in the common format of LaserCAM ("lasercam-assembly", the one every CAD add-in writes).
+    """The assembly in the common format of RouteFab ("cad-assembly", the one every CAD add-in writes).
     Returns (document, info); info[item id] = {"comp", "record" (the vault's, or None), "name"}."""
     info, id_of, taken, by_record = {}, {}, set(), {}
     for uid, node in nodes.items():
@@ -1760,7 +1778,7 @@ def asm_doc(nodes, root_uid, vault):
         source["cadVersion"] = str(_app.version)
     except Exception:
         pass
-    return {"format": "lasercam-assembly", "version": 1, "source": source, "root": root_id, "items": items}, info
+    return {"format": "cad-assembly", "version": 1, "source": source, "root": root_id, "items": items}, info
 
 
 def asm_quantities(doc):
@@ -1909,7 +1927,7 @@ def asm_collect(s, design, doc, info, vault, tmp, progress):
 
 
 def send_assembly(s, design, use_odoo=True):
-    """The whole assembly -> one LaserCAM job (structure, flat patterns, drawings, STEP), LaserCAM opens in the browser."""
+    """The whole assembly -> one RouteFab job (structure, flat patterns, drawings, STEP), RouteFab opens in the browser."""
     root = asm_root(design.rootComponent, vault_open(s.get("PDM_VAULT")) if HAS_VAULT else None)
     progress = _Progress(clean_title(str(root.name or "assembly")))
     try:
@@ -1944,7 +1962,7 @@ def _send_assembly_steps(s, design, root, progress, use_odoo):
         meta = info[item["id"]]
         shown = str(getattr(meta["comp"], "name", "") or "")
         log("  \"%s\" -> %s (%s)" % (shown, ("vault \"%s\"" % meta["name"]) if meta["record"] else "not in the vault", item.get("kind")))
-    tmp = tempfile.mkdtemp(prefix="lasercam_asm_")
+    tmp = tempfile.mkdtemp(prefix="routefab_asm_")
     got = asm_collect(s, design, doc, info, vault, tmp, progress)
     if single:
         for p in got["parts"]:
@@ -2061,8 +2079,9 @@ def _send_assembly_steps(s, design, root, progress, use_odoo):
 # opens the copy; the vault's own files are read-only and never edited), ownership is TAKEN (one owner at a time) and
 # the owner CHECKS IN: the open design is exported and becomes the next revision. The rules are in lcvault.py; here is
 # only what needs Fusion. The panel is an HTML page (vault.html) that asks pdm_dispatch for everything.
-PALETTE_ID = "LaserCAM_VaultPalette"
-ATTR_GROUP = "LaserCAM"                 # attributes on the design: which vault item it is, which revision was opened
+PALETTE_ID = "RouteFab_VaultPalette"
+ATTR_GROUP = "RouteFab"                 # attributes on the design: which vault item it is, which revision was opened
+OLD_ATTR_GROUP = "LaserCAM"             # the same, written by versions before 1.17: still read
 PDM_FILE_KINDS = ("step", "dxf", "pdf", "cad", "f3d")
 
 
@@ -2071,7 +2090,7 @@ class _NoVault(lcvault.VaultError):
 
 
 def pdm_work_dir(s):
-    return str(s.get("PDM_WORKDIR") or "").strip() or os.path.join(os.path.expanduser("~"), "Documents", "LaserCAM Vault")
+    return str(s.get("PDM_WORKDIR") or "").strip() or own_folder(os.path.join(os.path.expanduser("~"), "Documents"), "RouteFab Vault", "LaserCAM Vault")
 
 
 def pdm_vault(s):
@@ -2097,11 +2116,14 @@ def pdm_design():
 
 
 def _attr(design, name):
-    try:
-        a = design.attributes.itemByName(ATTR_GROUP, name)
-        return str(a.value) if a else ""
-    except Exception:
-        return ""
+    for group in (ATTR_GROUP, OLD_ATTR_GROUP):
+        try:
+            a = design.attributes.itemByName(group, name)
+            if a:
+                return str(a.value)
+        except Exception:
+            pass
+    return ""
 
 
 def _set_attr(design, name, value):
@@ -2884,21 +2906,21 @@ class PickerExecuteHandler(adsk.core.CommandEventHandler):
             mode = "product" if sel.startswith("This is") else ("template" if sel.startswith("Use as") else "new")
             act_in = inputs.itemById("action")
             act = act_in.selectedItem.name if act_in and act_in.selectedItem else ""
-            action = "odoo" if act.startswith("Send files") else ("lasercam-only" if act.startswith("Send to RouteFab only") else "lasercam")
+            action = "odoo" if act.startswith("Send files") else ("routefab-only" if act.startswith("Send to RouteFab only") else "routefab")
             files = {"dxf": bool(inputs.itemById("f_dxf").value), "step": bool(inputs.itemById("f_step").value), "cad": bool(inputs.itemById("f_cad").value)}
             if action == "odoo" and not any(files.values()):
                 err("Tick at least one file to send.")
                 return
             s = _pending["s"]
             s["SEND_MODE"] = action
-            if action != "lasercam-only":
+            if action != "routefab-only":
                 s["ATTACH_DXF"], s["ATTACH_STEP"], s["ATTACH_CAD"] = files["dxf"], files["step"], files["cad"]
             try:
                 save_settings(s)
             except Exception:
                 pass
-            if action == "lasercam-only":
-                # "LaserCAM only" in the Send dialog: no product is picked or created, nothing is read from or written
+            if action == "routefab-only":
+                # "RouteFab only" in the Send dialog: no product is picked or created, nothing is read from or written
                 # to Odoo from here on - the same path as with empty Odoo settings.
                 _pending["odoo"] = False
                 send_to_odoo(None, _pending)
@@ -2936,10 +2958,10 @@ class SendCreatedHandler(adsk.core.CommandCreatedEventHandler):
             _pending.clear()
             s = load_settings()
             # An assembly (a design with components, nothing single selected): the whole product goes in one click.
-            # No questions here - the product is set up in LaserCAM, as with the SolidWorks add-in.
+            # No questions here - the product is set up in RouteFab, as with the SolidWorks add-in.
             asm = assembly_design()
             if asm is not None:
-                if not lasercam_key_set(s):
+                if not routefab_key_set(s):
                     if odoo_blank(s):
                         not_set_up()
                     else:
@@ -2952,9 +2974,9 @@ class SendCreatedHandler(adsk.core.CommandCreatedEventHandler):
                 _handlers.append(h)
                 return
             if odoo_blank(s):
-                # LaserCAM only (no Odoo settings): no product list, no Part Number question - with no command
+                # RouteFab only (no Odoo settings): no product list, no Part Number question - with no command
                 # inputs Fusion runs the execute handler straight away.
-                if not lasercam_key_set(s):
+                if not routefab_key_set(s):
                     not_set_up()
                     return
                 design = get_design()
@@ -2993,9 +3015,9 @@ class SendCreatedHandler(adsk.core.CommandCreatedEventHandler):
             cmd.setDialogMinimumSize(720, 560)
             inputs = cmd.commandInputs
             action = inputs.addRadioButtonGroupCommandInput("action", "What to do")
-            last = s.get("SEND_MODE")
-            action.listItems.add("Send to RouteFab only: nesting, weight and time (no Odoo product, nothing saved to Odoo)", last == "lasercam-only")
-            action.listItems.add("Send to RouteFab and Odoo: nesting, weight and time; \"Save to Odoo\" there", last not in ("lasercam-only", "odoo"))
+            last = OLD_SEND_MODES.get(s.get("SEND_MODE"), s.get("SEND_MODE"))
+            action.listItems.add("Send to RouteFab only: nesting, weight and time (no Odoo product, nothing saved to Odoo)", last == "routefab-only")
+            action.listItems.add("Send to RouteFab and Odoo: nesting, weight and time; \"Save to Odoo\" there", last not in ("routefab-only", "odoo"))
             action.listItems.add("Send files straight to the Odoo product (no nesting)", last == "odoo")
             inputs.addBoolValueInput("f_dxf", "DXF flat pattern (direct send)", True, "", bool(s.get("ATTACH_DXF", True)))
             inputs.addBoolValueInput("f_step", "STEP (direct send)", True, "", bool(s.get("ATTACH_STEP", True)))
@@ -3048,7 +3070,7 @@ SETTINGS_FIELDS = [
     ("OPEN_APP", "Open RouteFab in the browser", "bool"),
     ("SEND_ODOO_FROM_APP", "Save to Odoo from RouteFab app", "bool"),
     ("PDM_VAULT", "Vault folder (part data, flat patterns and drawings by part name; empty = none)", "str"),
-    ("PDM_WORKDIR", "Working folder (copies of the files you open from the vault; empty = Documents\\LaserCAM Vault)", "str"),
+    ("PDM_WORKDIR", "Working folder (copies of the files you open from the vault; empty = Documents\\RouteFab Vault)", "str"),
     ("EXPORT_STEP", "Assembly: send the STEP models too", "bool"),
     ("CHECK_UPDATES", "Tell me when a newer version is available (asks once a day)", "bool"),
 ]

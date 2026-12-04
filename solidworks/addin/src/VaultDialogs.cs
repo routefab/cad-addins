@@ -10,7 +10,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class VaultUi
     {
@@ -220,7 +220,7 @@ namespace LaserCAM.SolidWorks
             grid.Controls.Add(pick, 2, row);
             return box;
         }
-        public static string DefaultWorkDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LaserCAM Vault"); } }
+        public static string DefaultWorkDir { get { return AppFolders.DefaultWorkDir; } }
 
         /// <summary>Where the vault is and where this person's working copies go. Saves the two settings; true = saved.
         /// A folder without a vault can be turned into a new, empty one.</summary>

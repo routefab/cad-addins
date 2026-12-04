@@ -21,14 +21,14 @@ Windows installer (SolidWorks add-in, Fusion 360 add-in, Connector, vault in one
 |---|---|---|
 | `solidworks/addin/` | SolidWorks add-in (2016 and newer): RouteFab tab, Send dialog, whole assembly send, vault pane | C# (.NET Framework 4.5.2+) |
 | `solidworks/ExportToOdoo.bas` | The first single-part flow as a plain VBA macro (zero-install option) | VBA |
-| `fusion/LaserCAM/` | Fusion 360 add-in: Send to RouteFab, vault panel | Python |
+| `fusion/RouteFab/` | Fusion 360 add-in: Send to RouteFab, vault panel | Python |
 | `odoo-connector/` | Connector desktop app: whole bills of materials from Odoo to RouteFab; vault administration | C# (WinForms) |
 | `installer/` | One Windows setup for all of the above (Inno Setup 6) | Inno Setup |
 | `tools/` | Small helpers used by the build | |
 | `branding/` | Icons and installer images | |
 
-The folder and file names still say "LaserCAM" (the add-ins started under that name); the names people see in the
-programs say RouteFab.
+The add-ins started under the name LaserCAM. Since 1.17 every folder, file and setting is named RouteFab; an upgrade
+moves the settings and folders of an earlier version to the new names (see `installer/README.md`).
 
 The RouteFab server, nesting engine and web app are **not** part of this repository: the add-ins talk to the
 public API with the user's account key, and the user's Odoo API key is used only to read / write the user's own
@@ -56,16 +56,16 @@ can still open the documents it can read.
   `SolidWorks.Interop.swpublished.dll` from your SolidWorks installation (`api\redist\`, use the oldest version
   you support) into `solidworks/addin/lib/`, then run `solidworks/addin/build.cmd`. The C# compiler that ships
   with Windows is enough - no Visual Studio needed.
-- Connector: `odoo-connector/build.cmd` (shares `Http.cs`, `Settings.cs`, `SettingsForm.cs` and the vault files with
+- Connector: `odoo-connector/build.cmd` (shares `Http.cs`, `Settings.cs`, `AppFolders.cs`, `SettingsForm.cs` and the vault files with
   the add-in).
-- Fusion 360 add-in: no build; copy `fusion/LaserCAM/` to `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\`.
-- Installer: Inno Setup 6, `ISCC.exe installer\LaserCAM-Setup.iss`.
+- Fusion 360 add-in: no build; copy `fusion/RouteFab/` to `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\`.
+- Installer: Inno Setup 6, `ISCC.exe installer\RouteFab-Setup.iss`.
 
 Each folder has its own README with install and usage details.
 
 ## Keys and privacy
 
-Keys are entered once in the add-in Settings dialog and stored in `%APPDATA%\LaserCAM\*.json`, encrypted with
+Keys are entered once in the add-in Settings dialog and stored in `%APPDATA%\RouteFab\*.json`, encrypted with
 Windows DPAPI for the current user. The Odoo API key travels with a RouteFab job only when you send to RouteFab, is
 kept in server memory for at most one hour (deleted one minute after a successful "Save to Odoo") and is never
 written to disk or returned to the browser.

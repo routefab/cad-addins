@@ -5,7 +5,7 @@
 using System;
 using Microsoft.Win32;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class VaultFeature
     {

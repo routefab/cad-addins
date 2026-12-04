@@ -1,8 +1,8 @@
 // "A newer version is available" check, shared by the SolidWorks add-in and the Odoo Connector.
 //
-// The add-in asks only the LaserCAM server (GET <LC_API>/addins/version), at most once a day and never on the
+// The add-in asks only the RouteFab server (GET <LC_API>/addins/version), at most once a day and never on the
 // UI thread. The request carries no data about the user, the PC or the files. The answer is kept in
-// %APPDATA%\LaserCAM\update-check.json; the offer itself is shown from that file, so it costs no network call.
+// %APPDATA%\RouteFab\update-check.json; the offer itself is shown from that file, so it costs no network call.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -10,16 +10,19 @@ using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class UpdateCheck
     {
-        /// Version of the installer this build ships in. MUST match AppVersion in installer/LaserCAM-Setup.iss
+        /// Version of the installer this build ships in. MUST match AppVersion in installer/RouteFab-Setup.iss
         /// (checked by scripts/addins-version-check.mjs).
-        public const string SuiteVersion = "1.16.0";
+        public const string SuiteVersion = "1.17.1";
 
-        const string ReleasesPage = "https://github.com/kindiss/lasercam-cad-addins/releases/latest";
-        const string OwnUrlPrefix = "https://github.com/kindiss/lasercam-cad-addins/releases/";
+        const string ReleasesPage = "https://github.com/routefab/cad-addins/releases/latest";
+        /// Download links taken from the server's answer: only of this repository, under its address now or before it
+        /// moved (GitHub forwards the earlier one).
+        static readonly string[] OwnUrlPrefixes = { "https://github.com/routefab/cad-addins/releases/", "https://github.com/kindiss/lasercam-cad-addins/releases/" };
+        static bool IsOwnUrl(string url) { foreach (var p in OwnUrlPrefixes) if (url.StartsWith(p, StringComparison.Ordinal)) return true; return false; }
         const int CheckEveryHours = 24;
         const int AskAgainDays = 7;
 
@@ -29,10 +32,10 @@ namespace LaserCAM.SolidWorks
         {
             get
             {
-                // LASERCAM_UPDATE_STATE: another file for automated checks, so they never touch the user's real state.
-                string forced = Environment.GetEnvironmentVariable("LASERCAM_UPDATE_STATE");
+                // ROUTEFAB_UPDATE_STATE: another file for automated checks, so they never touch the user's real state.
+                string forced = Environment.GetEnvironmentVariable("ROUTEFAB_UPDATE_STATE");
                 if (!string.IsNullOrEmpty(forced)) return forced;
-                return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaserCAM"), "update-check.json");
+                return Path.Combine(AppFolders.Data, "update-check.json");
             }
         }
 
@@ -81,7 +84,7 @@ namespace LaserCAM.SolidWorks
             string latest = Json.Str(s, "latest");
             if (latest == "" || Compare(latest, SuiteVersion) <= 0) return null;
             string url = Json.Str(s, "url");
-            return new Info { Version = latest, Url = url.StartsWith(OwnUrlPrefix, StringComparison.Ordinal) ? url : ReleasesPage };
+            return new Info { Version = latest, Url = IsOwnUrl(url) ? url : ReleasesPage };
         }
 
         /// Asks the server on a background thread when the last check is older than a day. Never throws, never blocks.

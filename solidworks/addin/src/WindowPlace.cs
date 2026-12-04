@@ -1,6 +1,6 @@
 // Where the person left a window is where it opens next time.
 // Every window of the add-in and of the Connector has a
-// name here; its place is kept in %APPDATA%\LaserCAM\windows.txt, one line "name=x,y". A place that is on no screen
+// name here; its place is kept in %APPDATA%\RouteFab\windows.txt, one line "name=x,y". A place that is on no screen
 // now (the screen is off or gone) is not used: the window then opens where it would have opened anyway.
 using System;
 using System.Collections.Generic;
@@ -9,7 +9,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class WindowPlace
     {
@@ -20,7 +20,7 @@ namespace LaserCAM.SolidWorks
 
         static string FilePath
         {
-            get { return FileOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaserCAM", "windows.txt"); }
+            get { return FileOverride ?? Path.Combine(AppFolders.Data, "windows.txt"); }
         }
 
         static Dictionary<string, Point> Places()

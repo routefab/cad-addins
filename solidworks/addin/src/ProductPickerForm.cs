@@ -1,5 +1,5 @@
 // The "Send" dialog of the SolidWorks add-in (opens on every click):
-//   1. Action: send to LaserCAM only (no Odoo product)  OR  send to LaserCAM and Odoo (nesting; "Save to Odoo" there)
+//   1. Action: send to RouteFab only (no Odoo product)  OR  send to RouteFab and Odoo (nesting; "Save to Odoo" there)
 //      OR  send files straight to the Odoo product.
 //   2. Files for the direct send: DXF flat pattern, STEP, PDF (drawing <part>.SLDDRW), CAD file (.SLDPRT).
 //   3. Odoo product list (same columns as the Odoo Connector) and what the selected row is:
@@ -12,12 +12,12 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public enum PickMode { Cancel, Product, Template, NewProduct }
-    /// LaserCAM = nest in LaserCAM and save to the Odoo product; OdooFiles = files straight to the Odoo product;
-    /// LaserCamOnly = nest in LaserCAM, no Odoo product at all (the Odoo settings may stay filled in).
-    public enum SendAction { LaserCAM, OdooFiles, LaserCamOnly }
+    /// RouteFab = nest in RouteFab and save to the Odoo product; OdooFiles = files straight to the Odoo product;
+    /// RouteFabOnly = nest in RouteFab, no Odoo product at all (the Odoo settings may stay filled in).
+    public enum SendAction { RouteFab, OdooFiles, RouteFabOnly }
 
     public class ProductPickerForm : Form
     {
@@ -96,7 +96,7 @@ namespace LaserCAM.SolidWorks
                 var t = assembly ? AssemblyTexts() : PartTexts();
                 _actOnly.Text = t["only"]; _actLaser.Text = t["laser"]; _actOdoo.Text = t["odoo"];
                 _rowProduct.Text = t["rowProduct"]; _rowNew.Text = t["rowNew"];
-                // The product is built by "Create in Odoo" in LaserCAM, so there is no template product to choose.
+                // The product is built by "Create in Odoo" in RouteFab, so there is no template product to choose.
                 _rowTemplate.Visible = false;
                 if (foundProductId <= 0) _rowNew.Checked = true;
             }
@@ -149,13 +149,13 @@ namespace LaserCAM.SolidWorks
             AcceptButton = _ok; CancelButton = _cancel;
 
             // defaults from settings (remembered from the last send)
-            if (s.SEND_MODE == "odoo") _actOdoo.Checked = true; else if (s.SEND_MODE == "lasercam-only") _actOnly.Checked = true; else _actLaser.Checked = true;
+            if (s.SEND_MODE == "odoo") _actOdoo.Checked = true; else if (s.SEND_MODE == "routefab-only" || s.SEND_MODE == "lasercam-only" /* stored by versions before 1.17 */) _actOnly.Checked = true; else _actLaser.Checked = true;
             _fDxf.Checked = s.ATTACH_DXF && !assembly; _fStep.Checked = s.ATTACH_STEP; _fPdf.Checked = s.ATTACH_PDF; _fCad.Checked = s.ATTACH_CAD;
             EventHandler sync = (o, e) =>
             {
                 bool d = _actOdoo.Checked, only = _actOnly.Checked;
                 foreach (var c in new[] { _fDxf, _fStep, _fPdf, _fCad }) c.Enabled = d;
-                // LaserCAM only: the Odoo product is not needed, so the list and its options are greyed out.
+                // RouteFab only: the Odoo product is not needed, so the list and its options are greyed out.
                 foreach (var c in new Control[] { hint, _search, _btnSearch, _list, _rowProduct, _rowTemplate, _rowNew }) c.Enabled = !only;
                 _ok.Text = d ? "Send files to Odoo" : "Send to RouteFab";
             };
@@ -180,12 +180,12 @@ namespace LaserCAM.SolidWorks
             if (_actOnly.Checked)
             {
                 // No Odoo product is picked or created; Mode only has to differ from Cancel.
-                Action = SendAction.LaserCamOnly; Mode = PickMode.NewProduct;
+                Action = SendAction.RouteFabOnly; Mode = PickMode.NewProduct;
                 DialogResult = DialogResult.OK;
                 Close();
                 return;
             }
-            Action = _actOdoo.Checked ? SendAction.OdooFiles : SendAction.LaserCAM;
+            Action = _actOdoo.Checked ? SendAction.OdooFiles : SendAction.RouteFab;
             SendDxf = _fDxf.Checked && !_assembly; SendStep = _fStep.Checked; SendPdf = _fPdf.Checked; SendCad = _fCad.Checked;
             if (Action == SendAction.OdooFiles && !(SendDxf || SendStep || SendPdf || SendCad)) { MessageBox.Show("Tick at least one file to send.", AddIn.Title, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             if (_rowNew.Checked) { Mode = PickMode.NewProduct; }

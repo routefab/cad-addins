@@ -6,9 +6,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
-namespace LaserCAM.OdooConnector
+namespace RouteFab.Connector
 {
     public class VaultAdminForm : Form
     {

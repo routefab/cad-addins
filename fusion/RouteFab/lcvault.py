@@ -15,7 +15,7 @@ Rules:
   - the copy is read-only unless you own the item ("take ownership"); one owner at a time;
   - the owner's check-in adds the changed files as the next revision; nothing is ever overwritten or removed.
 
-Pure Python, no Fusion in it. The same rules, on the same files, are implemented in LaserCAM pdm/vault.mjs and
+Pure Python, no Fusion in it. The same rules, on the same files, are implemented in RouteFab pdm/vault.mjs and
 pdm/work.mjs (the command line tool); pdm/test/cross.test.mjs checks that the two read each other's folders.
 """
 import datetime

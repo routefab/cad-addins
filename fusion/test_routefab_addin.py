@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Tests of the Fusion add-in (fusion/LaserCAM/LaserCAM.py) without Fusion: `adsk` is replaced by empty modules,
+"""Tests of the Fusion add-in (fusion/RouteFab/RouteFab.py) without Fusion: `adsk` is replaced by empty modules,
 the network (`http`), the windows (`msg` / `warn` / `err` / `ask_text`), the browser and the Fusion geometry are stand-ins.
 
-Checked: the road WITHOUT Odoo (LaserCAM only) next to the road WITH Odoo.
-Run (from LaserCAM/):  python fusion/test_lasercam_addin.py
+Checked: the road WITHOUT Odoo (RouteFab only) next to the road WITH Odoo.
+Run (from the project folder):  python fusion/test_routefab_addin.py
 """
 import importlib.util
 import json
@@ -14,7 +14,7 @@ import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ADDIN = os.path.join(HERE, "LaserCAM", "LaserCAM.py")
+ADDIN = os.path.join(HERE, "RouteFab", "RouteFab.py")
 
 
 def _fake_adsk():
@@ -29,7 +29,7 @@ def _fake_adsk():
 
 def load_addin():
     _fake_adsk()
-    spec = importlib.util.spec_from_file_location("lasercam_addin_under_test", ADDIN)
+    spec = importlib.util.spec_from_file_location("routefab_addin_under_test", ADDIN)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -151,11 +151,11 @@ class World(object):
             return []
         m.odoo_call = odoo_call
 
-        m.msg = lambda text, title="LaserCAM", icon=None: w.dialogs.append(("msg", text))
-        m.warn = lambda text, title="LaserCAM": w.dialogs.append(("warn", text))
-        m.err = lambda text, title="LaserCAM": w.dialogs.append(("err", text))
+        m.msg = lambda text, title="RouteFab", icon=None: w.dialogs.append(("msg", text))
+        m.warn = lambda text, title="RouteFab": w.dialogs.append(("warn", text))
+        m.err = lambda text, title="RouteFab": w.dialogs.append(("err", text))
 
-        def ask_yes_no(text, title="LaserCAM"):
+        def ask_yes_no(text, title="RouteFab"):
             w.asked.append(text)
             return w.answer
         m.ask_yes_no = ask_yes_no
@@ -246,7 +246,7 @@ ODOO = {"ODOO_URL": "https://x.odoo.com", "ODOO_API_KEY": "odoo-key"}
 
 
 class WithoutOdoo(unittest.TestCase):
-    def test_job_goes_to_lasercam_and_odoo_is_never_called(self):
+    def test_job_goes_to_routefab_and_odoo_is_never_called(self):
         w = World(LC).click_send()
         self.assertEqual(w.texts("crash"), [])
         self.assertEqual(w.odoo_calls, [])
@@ -299,7 +299,7 @@ class WithoutOdoo(unittest.TestCase):
         self.assertNotIn("Odoo", w.texts("msg")[0])
 
     def test_free_plan_gets_a_plain_message(self):
-        w = World(LC, job_status=403, job_resp=json.dumps({"error": "plan: sending to LaserCAM (nesting) needs the Basic plan"})).click_send()
+        w = World(LC, job_status=403, job_resp=json.dumps({"error": "plan: sending to RouteFab (nesting) needs the Basic plan"})).click_send()
         self.assertEqual(w.opened, [])
         self.assertIn("Basic plan", w.texts("err")[0])
 
@@ -376,7 +376,7 @@ class NotSetUp(unittest.TestCase):
         self.assertIn("LC_KEY", text)
         self.assertIn("ODOO_URL", text)
 
-    def test_half_filled_odoo_is_a_mistake_not_the_lasercam_only_path(self):
+    def test_half_filled_odoo_is_a_mistake_not_the_routefab_only_path(self):
         s = dict(LC)
         s["ODOO_URL"] = "https://x.odoo.com"          # the key is forgotten
         w = World(s).click_send()
@@ -393,7 +393,7 @@ class WithOdoo(unittest.TestCase):
         self.assertEqual(w.texts("crash"), [])
         self.assertIn(("product.product", "search_read"), w.odoo_calls)
         self.assertTrue(w.cmd.commandInputs.added, "with Odoo the product list window is shown")
-        self.assertEqual(w.http_calls, [], "nothing is sent to LaserCAM until the window is confirmed")
+        self.assertEqual(w.http_calls, [], "nothing is sent to RouteFab until the window is confirmed")
 
     def _dialog(self, extra=None):
         s = dict(LC)
@@ -402,7 +402,7 @@ class WithOdoo(unittest.TestCase):
         w = World(s).click_send()
         return w, w.cmd.commandInputs.radio["action"]
 
-    def test_dialog_offers_lasercam_only_next_to_the_two_odoo_ways(self):
+    def test_dialog_offers_routefab_only_next_to_the_two_odoo_ways(self):
         w, actions = self._dialog()
         names = [n for (n, sel) in actions]
         self.assertEqual(len(names), 3)
@@ -411,8 +411,8 @@ class WithOdoo(unittest.TestCase):
         self.assertEqual(len([n for n in names if n.startswith("Send files")]), 1)
         self.assertEqual([sel for (n, sel) in actions].count(True), 1)
 
-    def test_lasercam_only_choice_sends_the_job_and_leaves_odoo_alone(self):
-        # The Odoo address and key are set, but the user chose "LaserCAM only" in the window: the product is neither searched nor created.
+    def test_routefab_only_choice_sends_the_job_and_leaves_odoo_alone(self):
+        # The Odoo address and key are set, but the user chose "RouteFab only" in the window: the product is neither searched nor created.
         w, actions = self._dialog()
         only = [n for (n, sel) in actions if n.startswith("Send to RouteFab only")][0]
         del w.odoo_calls[:]        # opening the window already read Odoo for the product list; after the choice - no more
@@ -425,13 +425,19 @@ class WithOdoo(unittest.TestCase):
         self.assertNotIn("odooProductId", jobs[0]["parts"][0])
         self.assertEqual(w.opened, [World.JOB_URL])
         self.assertNotIn("Odoo", w.texts("msg")[0])
-        self.assertEqual(w.saved["SEND_MODE"], "lasercam-only")
+        self.assertEqual(w.saved["SEND_MODE"], "routefab-only")
 
-    def test_last_choice_lasercam_only_is_preselected_next_time(self):
-        w, actions = self._dialog({"SEND_MODE": "lasercam-only"})
+    def test_last_choice_routefab_only_is_preselected_next_time(self):
+        w, actions = self._dialog({"SEND_MODE": "routefab-only"})
         self.assertEqual([n for (n, sel) in actions if sel][0][:21], "Send to RouteFab only")
 
-    def test_lasercam_and_odoo_choice_still_needs_a_product_row(self):
+    def test_choice_stored_by_an_earlier_version_is_still_preselected(self):
+        w, actions = self._dialog({"SEND_MODE": "lasercam-only"})
+        self.assertEqual([n for (n, sel) in actions if sel][0][:21], "Send to RouteFab only")
+        w, actions = self._dialog({"SEND_MODE": "lasercam"})
+        self.assertTrue([n for (n, sel) in actions if sel][0].startswith("Send to RouteFab and Odoo"))
+
+    def test_routefab_and_odoo_choice_still_needs_a_product_row(self):
         w, actions = self._dialog()
         both = [n for (n, sel) in actions if n.startswith("Send to RouteFab and Odoo")][0]
         w.confirm(both)
@@ -441,7 +447,7 @@ class WithOdoo(unittest.TestCase):
 
 class UpdateCheck(unittest.TestCase):
     """The add-in offers an update when the server knows a newer version. It asks only our server, at most once a day."""
-    NEWER = (200, {"version": "99.0.0", "url": "https://github.com/kindiss/lasercam-cad-addins/releases/download/v99.0.0/LaserCAM-Setup-99.0.0.exe"})
+    NEWER = (200, {"version": "99.0.0", "url": "https://github.com/routefab/cad-addins/releases/download/v99.0.0/UCASE-RouteFab-Setup-99.0.0.exe"})
 
     def world(self, latest):
         w = World(LC)
@@ -465,7 +471,7 @@ class UpdateCheck(unittest.TestCase):
         self.assertEqual(len(self.version_calls(w)), 1, "the server is asked once a day")
 
     def test_same_or_older_version_is_never_offered(self):
-        w = self.world((200, {"version": "0.0.1", "url": "https://github.com/kindiss/lasercam-cad-addins/releases/latest"}))
+        w = self.world((200, {"version": "0.0.1", "url": "https://github.com/routefab/cad-addins/releases/latest"}))
         w.click_send().click_send()
         self.assertEqual(w.asked, [])
         w2 = self.world((200, {"version": None}))
@@ -496,7 +502,13 @@ class UpdateCheck(unittest.TestCase):
     def test_foreign_download_address_is_replaced_by_our_releases_page(self):
         w = self.world((200, {"version": "99.0.0", "url": "https://evil.example/setup.exe"}))
         w.click_send().click_send()
-        self.assertEqual(w.opened[-1], "https://github.com/kindiss/lasercam-cad-addins/releases/latest")
+        self.assertEqual(w.opened[-1], "https://github.com/routefab/cad-addins/releases/latest")
+
+    def test_download_address_under_the_earlier_repository_address_is_still_ours(self):
+        url = "https://github.com/kindiss/lasercam-cad-addins/releases/download/v99.0.0/UCASE-RouteFab-Setup-99.0.0.exe"
+        w = self.world((200, {"version": "99.0.0", "url": url}))
+        w.click_send().click_send()
+        self.assertEqual(w.opened[-1], url)
 
     def test_check_repeats_after_a_day(self):
         w = self.world((200, {"version": "0.0.1", "url": ""}))
@@ -562,7 +574,7 @@ class WithoutTheVault(unittest.TestCase):
         sys.path[:] = [p for p in sys.path if os.path.abspath(p) != os.path.dirname(ADDIN)]
         try:
             _fake_adsk()
-            spec = importlib.util.spec_from_file_location("lasercam_addin_without_vault", os.path.join(folder, "LaserCAM.py"))
+            spec = importlib.util.spec_from_file_location("routefab_addin_without_vault", os.path.join(folder, "RouteFab.py"))
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             self.assertFalse(mod.HAS_VAULT)
@@ -575,7 +587,8 @@ class WithoutTheVault(unittest.TestCase):
 
 
 class Naming(unittest.TestCase):
-    """The add-in is shown as RouteFab; "LaserCAM" stays where it means the nesting program and in technical names."""
+    """Everything is called RouteFab. The earlier name is left only where data written by versions before 1.17 is read,
+    and in the names of the Odoo App Store module and Studio fields, which live in the customer's Odoo."""
 
     def test_panel_window_titles_and_commands_say_routefab(self):
         import inspect
@@ -588,32 +601,69 @@ class Naming(unittest.TestCase):
         for new in ('CMD_SEND_ID, "Send to RouteFab"', 'CMD_SETTINGS_ID, "RouteFab Settings"', '"RouteFab Vault", "vault.html"',
                     '"RouteFab - sending "'):
             self.assertIn(new, src)
-        for old in ("LaserCAM Settings", "LaserCAM failed", "LaserCAM is not", "LaserCAM add-in", '"Send to LaserCAM"',
-                    "LaserCAM - sending", "LaserCAM -> Odoo", "Send to LaserCAM again"):
-            self.assertNotIn(old, src)
 
-    def test_technical_names_stay_lasercam(self):
+    def test_technical_names_are_routefab(self):
         m = load_addin()
-        self.assertEqual((m.PANEL_ID, m.CMD_SEND_ID, m.CMD_SETTINGS_ID, m.ATTR_GROUP),
-                         ("LaserCAM_Panel", "LaserCAM_SendToOdoo", "LaserCAM_Settings", "LaserCAM"))
-        self.assertIn(os.sep + "LaserCAM" + os.sep, m.SETTINGS_PATH)
+        self.assertEqual(os.path.basename(ADDIN), "RouteFab.py")
+        self.assertEqual((m.ADDIN_NAME, m.PANEL_ID, m.CMD_SEND_ID, m.CMD_SETTINGS_ID, m.CMD_VAULT_ID, m.ATTR_GROUP),
+                         ("RouteFab", "RouteFab_Panel", "RouteFab_SendToOdoo", "RouteFab_Settings", "RouteFab_Vault", "RouteFab"))
+        self.assertEqual(m.SETTINGS_PATH, os.path.join(m.own_folder(os.environ.get("APPDATA", os.path.expanduser("~")), "RouteFab", "LaserCAM"), "fusion-settings.json"))
 
-    def test_no_window_text_names_lasercam(self):
-        """Every text the user reads says RouteFab. What stays: the name of the Odoo App Store module and the working folder."""
-        import ast
-        with open(ADDIN, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        docs = set()
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.Module)) and ast.get_docstring(node, clean=False):
-                docs.add(node.body[0].value)
+    def test_the_earlier_name_is_left_only_where_old_data_is_read(self):
+        allowed = ("OLD_APP_NAME", "OLD_SEND_MODES", "_DPAPI_OLD_ENTROPY", "OLD_ATTR_GROUP", "kindiss/lasercam-cad-addins",
+                   "x_studio_lasercam", "LaserCAM Connector module", '"LaserCAM Vault"')
         left = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in docs and "LaserCAM" in node.value and " " in node.value:
-                if "LaserCAM Connector module" in node.value or "LaserCAM Vault" in node.value:
-                    continue
-                left.append(node.value[:70])
+        for path in (ADDIN, os.path.join(os.path.dirname(ADDIN), "lcvault.py"), os.path.join(os.path.dirname(ADDIN), "RouteFab.manifest")):
+            with open(path, encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    if "lasercam" in line.lower() and not any(a in line for a in allowed):
+                        left.append("%s:%d: %s" % (os.path.basename(path), n, line.strip()[:90]))
         self.assertEqual(left, [])
+
+
+class EarlierVersion(unittest.TestCase):
+    """A PC where a version before 1.17 (named LaserCAM) was used: its settings, keys and designs keep working."""
+
+    def test_own_folder_is_routefab_unless_only_the_earlier_one_is_there(self):
+        import shutil
+        m = load_addin()
+        root = tempfile.mkdtemp()
+        try:
+            self.assertEqual(m.own_folder(root, "RouteFab", "LaserCAM"), os.path.join(root, "RouteFab"))
+            os.makedirs(os.path.join(root, "LaserCAM"))
+            self.assertEqual(m.own_folder(root, "RouteFab", "LaserCAM"), os.path.join(root, "LaserCAM"), "not moved yet: the earlier one")
+            os.makedirs(os.path.join(root, "RouteFab"))
+            self.assertEqual(m.own_folder(root, "RouteFab", "LaserCAM"), os.path.join(root, "RouteFab"))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI")
+    def test_key_saved_by_an_earlier_version_is_read(self):
+        import base64
+        m = load_addin()
+        old = m._DPAPI_PREFIX + base64.b64encode(m._dpapi(b"secret-1", True, b"LaserCAM-settings-v1")).decode("ascii")
+        self.assertEqual(m.unprotect_secret(old), "secret-1")
+        new = m.protect_secret("secret-2")
+        self.assertEqual(m.unprotect_secret(new), "secret-2")
+        raw = base64.b64decode(new[len(m._DPAPI_PREFIX):])
+        self.assertIsNone(m._dpapi(raw, False, b"LaserCAM-settings-v1"), "a key saved now is protected under the new name")
+
+    def test_design_opened_from_the_vault_by_an_earlier_version_is_recognised(self):
+        m = load_addin()
+
+        class Attrs(object):
+            def __init__(self, groups):
+                self.groups = groups
+
+            def itemByName(self, group, name):
+                v = self.groups.get(group, {}).get(name)
+                return types.SimpleNamespace(value=v) if v is not None else None
+
+        old = types.SimpleNamespace(attributes=Attrs({"LaserCAM": {"item": "101-PLATE"}}))
+        self.assertEqual(m._attr(old, "item"), "101-PLATE")
+        both = types.SimpleNamespace(attributes=Attrs({"LaserCAM": {"item": "OLD"}, "RouteFab": {"item": "NEW"}}))
+        self.assertEqual(m._attr(both, "item"), "NEW")
+        self.assertEqual(m._attr(types.SimpleNamespace(attributes=Attrs({})), "item"), "")
 
 
 if __name__ == "__main__":

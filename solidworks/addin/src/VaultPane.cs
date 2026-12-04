@@ -21,7 +21,7 @@ using System.Windows.Forms;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public sealed class VaultPane : UserControl
     {
@@ -1315,8 +1315,22 @@ namespace LaserCAM.SolidWorks
         {
             var r = MustBePicked();
             var vault = MustHaveVault();
-            using (var f = new VaultInfoForm(vault, r, _rows, Vault.AccessOf(vault, User, r.Project).Why)) f.ShowDialog(Owner);
+            using (var f = new VaultInfoForm(vault, r, _rows, Vault.AccessOf(vault, User, r.Project).Why, ReleaseAsker(vault, r))) f.ShowDialog(Owner);
             return null;
+        }
+        /// <summary>For the information window, about revisions the vault was not told the release of: SolidWorks is
+        /// asked about the vault's own file of that revision (once for a file). Nothing is written.</summary>
+        Func<int, string> ReleaseAsker(VaultRef vault, VaultRow r)
+        {
+            var record = Vault.ReadItem(vault, r.Name);
+            return rev =>
+            {
+                string path = Vault.FileAtRevision(vault, record, "cad", rev);
+                if (string.IsNullOrEmpty(path)) return "";
+                string year;
+                if (!_formatSeen.TryGetValue(path, out year)) _formatSeen[path] = year = SavedIn(path);
+                return year;
+            };
         }
         /// <summary>For the window check: the information window of the picked document, not shown.</summary>
         internal VaultInfoForm MakeInfo()
@@ -1414,7 +1428,8 @@ namespace LaserCAM.SolidWorks
                         if (d.CadPath != "") files["cad"] = d.CadPath;
                         if (d.DrawingPath != "") files["drw"] = d.DrawingPath;
                     }
-                    var result = Vault.CheckinWorkWithSent(vault, d.Name, work, User, dlg.Note, dlg.Keep, files, d.Entry != null && d.IsAssembly ? d.Entry.Children : null, dlg.Major, take, left);
+                    var result = Vault.CheckinWorkWithSent(vault, d.Name, work, User, dlg.Note, dlg.Keep, files, d.Entry != null && d.IsAssembly ? d.Entry.Children : null, dlg.Major, take, left,
+                        cadVersion: d.Entry != null ? d.Entry.CadVersion : null);
                     if (result.Value.Count > 0) done.Add(d.Name + " -> " + Vault.LabelAt(Vault.ReadItem(vault, d.Name), result.Key)); else released++;
                 }
                 catch (VaultException ex) { problems.Add(d.Name + ": " + ex.Message); }
@@ -1732,7 +1747,7 @@ namespace LaserCAM.SolidWorks
                 if (cad != "" && (doc.State == "new" || doc.State == "changed"))
                 {
                     var before = record != null && record.ContainsKey("source") ? Vault.D(record["source"]) : null;
-                    string had = before == null ? "" : Vault.S(before, "cadVersion");
+                    string had = before == null ? "" : SwFileVersion.Year(Vault.S(before, "cadVersion"));   // only a release year: older tools wrote the number of the program there
                     string year = record != null && had != "" && Vault.HasSameFile(record, "cad", cad) ? had : SavedIn(cad);
                     if (record != null && SwFileVersion.IsNewer(had, year))
                     {

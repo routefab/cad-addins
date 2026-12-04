@@ -1,9 +1,9 @@
-; LaserCAM Fusion 360 add-in installer (Inno Setup 6). Per user, no admin rights.
-; Build: ISCC.exe LaserCAM-Fusion.iss  ->  Output\LaserCAM-Fusion-Setup-<version>.exe
-; Copies the add-in folder to %APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM.
+; RouteFab Fusion 360 add-in installer (Inno Setup 6). Per user, no admin rights.
+; Build: ISCC.exe RouteFab-Fusion.iss  ->  Output\RouteFab-Fusion-Setup-<version>.exe
+; Copies the add-in folder to %APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab.
 ; Fusion loads it at the next start (manifest: runOnStartup = true).
 
-#define AppName "LaserCAM for Fusion 360"
+#define AppName "RouteFab for Fusion 360"
 #define AppVersion "1.0.1"
 #define Publisher "UCASE MB"
 #define AppUrl "https://laser.ucase.eu"
@@ -16,11 +16,13 @@ AppVerName={#AppName} {#AppVersion}
 AppPublisher={#Publisher}
 AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}
-DefaultDirName={userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM
+DefaultDirName={userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab
 DisableDirPage=yes
+; the folder of an earlier install (AddIns\LaserCAM before 1.17) is not reused: Fusion needs the folder named as the add-in
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 OutputDir=Output
-OutputBaseFilename=LaserCAM-Fusion-Setup-{#AppVersion}
+OutputBaseFilename=RouteFab-Fusion-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest
@@ -35,12 +37,16 @@ CloseApplications=no
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
+[InstallDelete]
+; versions before 1.17 were installed as AddIns\LaserCAM (the add-in files only): removed, so Fusion does not load two add-ins
+Type: filesandordirs; Name: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM"
+
 [Files]
-Source: "..\LaserCAM\LaserCAM.py"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\LaserCAM\lcvault.py"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\LaserCAM\vault.html"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\LaserCAM\LaserCAM.manifest"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\LaserCAM\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs
+Source: "..\RouteFab\RouteFab.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\RouteFab\lcvault.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\RouteFab\vault.html"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\RouteFab\RouteFab.manifest"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\RouteFab\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Code]

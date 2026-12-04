@@ -1,14 +1,14 @@
-// Tiny diagnostic log: %APPDATA%\LaserCAM\solidworks-addin.log (append, best effort).
+// Tiny diagnostic log: %APPDATA%\RouteFab\solidworks-addin.log (append, best effort).
 using System;
 using System.IO;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class Log
     {
         public static string Path
         {
-            get { return System.IO.Path.Combine(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaserCAM"), "solidworks-addin.log"); }
+            get { return System.IO.Path.Combine(AppFolders.Data, "solidworks-addin.log"); }
         }
         public static void Write(string line)
         {

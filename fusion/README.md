@@ -7,32 +7,32 @@ silent `/api/quote` with weight, time, price from YOUR account database) -> Odoo
 This is a one-to-one port of the SolidWorks VBA macro `solidworks/ExportToOdoo.bas`: same flow, same
 messages, same Odoo and RouteFab calls. Requires build 122 on the server (`/api/quote`, `/api/job`).
 
-Folder `fusion/LaserCAM/`:
+Folder `fusion/RouteFab/`:
 
 | File | What |
 |---|---|
-| `LaserCAM.py` | the add-in (two commands: "Send to RouteFab", "RouteFab Settings") |
-| `LaserCAM.manifest` | Fusion add-in manifest (runs on startup) |
+| `RouteFab.py` | the add-in (two commands: "Send to RouteFab", "RouteFab Settings") |
+| `RouteFab.manifest` | Fusion add-in manifest (runs on startup) |
 | `resources/16x16.png`, `32x32.png` (+ `@2x`) | button icons |
 
 ## Install (3 min)
 
-**One file:** run the combined `installer\Output\LaserCAM-Setup-<version>.exe` (repo root, all CADs) or the Fusion-only `fusion\installer\Output\LaserCAM-Fusion-Setup-<version>.exe` (no admin rights). It copies the add-in to
-`%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM`; Fusion loads it at the next start (or run it now
-from Utilities - ADD-INS). Build it with Inno Setup 6: `ISCC.exe installer\LaserCAM-Fusion.iss`.
+**One file:** run the combined `installer\Output\UCASE-RouteFab-Setup-<version>.exe` (repo root, all CADs) or the Fusion-only `fusion\installer\Output\RouteFab-Fusion-Setup-<version>.exe` (no admin rights). It copies the add-in to
+`%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab`; Fusion loads it at the next start (or run it now
+from Utilities - ADD-INS). Build it with Inno Setup 6: `ISCC.exe installer\RouteFab-Fusion.iss`.
 
 
-1. Copy the folder `fusion/LaserCAM` to
-   `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\LaserCAM`
-   (the folder must contain `LaserCAM.py` and `LaserCAM.manifest` directly; on macOS:
-   `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/LaserCAM`).
-2. Fusion -> **Utilities** tab -> **ADD-INS** -> **Add-Ins** tab -> select `LaserCAM` -> **Run**.
+1. Copy the folder `fusion/RouteFab` to
+   `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab`
+   (the folder must contain `RouteFab.py` and `RouteFab.manifest` directly; on macOS:
+   `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/RouteFab`).
+2. Fusion -> **Utilities** tab -> **ADD-INS** -> **Add-Ins** tab -> select `RouteFab` -> **Run**.
    Tick **Run on Startup** so it loads every time.
 3. A panel **RouteFab** with the buttons **Send to RouteFab** and **RouteFab Settings** appears on the
    **SOLID** tab (and on the **SHEET METAL** tab) of the DESIGN workspace.
 4. Click **RouteFab Settings** and fill in:
-   - `LaserCAM contact id (LC_PID)` - your Odoo contact id (res.partner), the same one the RouteFab bridge uses;
-   - `LaserCAM key (LC_KEY)` - `x_studio_lasercam_key` from that contact;
+   - `RouteFab contact id (LC_PID)` - your Odoo contact id (res.partner), the same one the RouteFab bridge uses;
+   - `RouteFab key (LC_KEY)` - `x_studio_lasercam_key` from that contact;
    - `Odoo API key` - your Odoo user API key (Odoo -> avatar -> My Profile -> Account Security -> New API Key);
    - `Odoo URL` (your Odoo address, for example `https://mycompany.odoo.com`), default gas, sheet, spacing, price per kg.
    Click **Save**.
@@ -55,7 +55,7 @@ Where the data of a part comes from:
 3. **Threads and countersinks always from the model in Fusion**, for every made part: threads from the thread features
    of the component (a tapped hole of the Hole command counts too), countersinks from the shape - a conical face of a
    hole that opens from a smaller round edge to a larger one. What the model does not show (a body that came through
-   STEP has no thread features) stays as the vault had it. The log `%APPDATA%\LaserCAM\fusion-addin.log` says what was
+   STEP has no thread features) stays as the vault had it. The log `%APPDATA%\RouteFab\fusion-addin.log` says what was
    read for each part.
 
 The structure always comes from the Fusion model. When it differs from the structure the vault holds (for example a
@@ -87,11 +87,11 @@ the owner of each. It works the way SolidWorks Workgroup PDM does - no server, a
 Fusion itself always lets you edit an open document; "read-only" here means that without ownership your changes
 cannot go into the vault.
 
-The add-in is three files in one folder: `LaserCAM.py`, `lcvault.py` (the vault rules) and `vault.html` (the panel).
+The add-in is three files in one folder: `RouteFab.py`, `lcvault.py` (the vault rules) and `vault.html` (the panel).
 
 ## Settings
 
-Stored in `%APPDATA%\LaserCAM\fusion-settings.json` (created with defaults on the first run; you can
+Stored in `%APPDATA%\RouteFab\fusion-settings.json` (created with defaults on the first run; you can
 also edit the file by hand). The keys match the VBA macro constants:
 
 | Key | Default | Meaning |
@@ -110,10 +110,10 @@ also edit the file by hand). The keys match the VBA macro constants:
 | `SPACING` | `5` | part spacing mm |
 | `PRICE_PER_KG` | `0.9` | material price EUR/kg |
 | `QUANTITY` | `1` | quantity for the quote (sheet count); weight/time are per piece |
-| `OPEN_APP` | `true` | true: open LaserCAM in the browser; false: silent `/api/quote` + write to Odoo from the add-in |
+| `OPEN_APP` | `true` | true: open RouteFab in the browser; false: silent `/api/quote` + write to Odoo from the add-in |
 | `SEND_ODOO_FROM_APP` | `true` | true: RouteFab's "Save to Odoo" writes to Odoo directly (credentials travel with the job, server memory only) |
 | `PDM_VAULT` | `""` | folder of the shared vault (part data, flat patterns, drawings, STEP by part name); empty = no vault |
-| `PDM_WORKDIR` | `""` | your working folder: copies of the files opened from the vault; empty = `Documents\LaserCAM Vault` |
+| `PDM_WORKDIR` | `""` | your working folder: copies of the files opened from the vault; empty = `Documents\RouteFab Vault` |
 | `EXPORT_STEP` | `true` | sending an assembly: the STEP models travel to RouteFab too |
 
 In the settings dialog the two keys are shown masked (`****1234`); leave a key field empty to keep the
@@ -159,7 +159,7 @@ No BOM and no template: RouteFab picks the raw material itself from its own list
 name (aliases such as DC01, S235, AISI 304 in Database -> Materials -> Other names) and the sheet
 thickness; if nothing matches, pick it from the **Odoo sheet** list in RouteFab. "Save to Odoo" is locked
 until a sheet is picked, then it creates the BOM (sheet line in kg per piece), the work center
-"Laser <code>" and the laser operation exactly like the LaserCAM Odoo module (see `solidworks/README.md`).
+"Laser <code>" and the laser operation exactly like the RouteFab Odoo module (see `solidworks/README.md`).
 
 ## Use
 
@@ -192,9 +192,9 @@ column "Other names"). Case does not matter.
 | `x_studio_lasercam_quote` (optional Studio Text field on the product) | JSON: net/gross kg, time, price, parts per sheet, thickness, material, gas, date (skipped silently if the field does not exist) |
 
 Read from Odoo: `mrp.bom` of the product template -> `mrp.bom.line` -> first line whose product name
-parses as `T x W x H` (thickness 0 < T <= 100). Its product id is sent to LaserCAM as `sheetProductId`.
+parses as `T x W x H` (thickness 0 < T <= 100). Its product id is sent to RouteFab as `sheetProductId`.
 
-In silent mode the result is also written into the component as attributes (group `LaserCAM`:
+In silent mode the result is also written into the component as attributes (group `RouteFab`:
 `LC_NetKg`, `LC_UsedKg`, `LC_CutSec`, `LC_Price`).
 
 All Odoo calls use the JSON-2 API (`POST {ODOO_URL}/json/2/<model>/<method>`, bearer API key, Odoo 17+ /
@@ -207,7 +207,7 @@ From 1.4.0 the add-in tells you when a newer version is available. After a comma
 (`<LC_API>/addins/version`) at most once a day, on a background thread; the request carries no data about you,
 your PC or your files. If a newer version exists you are asked once whether to open the download - nothing is
 downloaded or installed without your click, and "No" is remembered for a week. Switch it off with
-`CHECK_UPDATES` in Settings. The check and your answer are kept in `%APPDATA%\LaserCAM\update-check.json`.
+`CHECK_UPDATES` in Settings. The check and your answer are kept in `%APPDATA%\RouteFab\update-check.json`.
 
 ## Troubleshooting
 
@@ -223,8 +223,8 @@ downloaded or installed without your click, and "No" is remembered for a week. S
 - `/api/quote` 409 - the account has no technology database yet: open RouteFab once while logged in.
 - `/api/quote` 404 - the server does not have build 122 yet.
 - "Odoo ... -> 401/403" - API key or access rights (the user must be able to see products).
-- The add-in does not appear - the folder name and the file names must all be `LaserCAM`
-  (`AddIns\LaserCAM\LaserCAM.py`, `LaserCAM.manifest`); check Utilities -> ADD-INS -> Add-Ins tab.
+- The add-in does not appear - the folder name and the file names must all be `RouteFab`
+  (`AddIns\RouteFab\RouteFab.py`, `RouteFab.manifest`); check Utilities -> ADD-INS -> Add-Ins tab.
 - Fusion **Personal Use** licence is non-commercial: using the add-in for paid work requires a commercial
   Fusion licence.
 - Anything else: copy the message (it contains the Python traceback) to me together with the Fusion version.

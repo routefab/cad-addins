@@ -15,13 +15,13 @@
 //
 // This file has no SolidWorks types: the faces are read in ShapeReader.cs, the rules here are tested without
 // SolidWorks (test\ShapeClassifierTest.cs, run test.cmd). All input lengths are in metres (raw SolidWorks API values),
-// the result is in millimetres. The result is a judgement from geometry, not a fact: LaserCAM shows it as a note
+// the result is in millimetres. The result is a judgement from geometry, not a fact: RouteFab shows it as a note
 // and the user can change the type of the part there.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     /// <summary>One face of the body, as much as the rules need.</summary>
     public sealed class ShapeFace

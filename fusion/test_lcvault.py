@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tests of the vault rules as the Fusion add-in implements them (fusion/LaserCAM/lcvault.py).
+"""Tests of the vault rules as the Fusion add-in implements them (fusion/RouteFab/lcvault.py).
 
 The same rules are tested for the Node tool in pdm/test/work.test.mjs; pdm/test/cross.test.mjs checks that the two
 read each other's files.
@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "LaserCAM"))
+sys.path.insert(0, os.path.join(HERE, "RouteFab"))
 import lcvault as V  # noqa: E402
 
 ANA = {"user": "ana", "machine": "PC-1"}

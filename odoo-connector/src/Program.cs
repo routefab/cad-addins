@@ -8,11 +8,11 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("UCASE MB")]
 [assembly: AssemblyProduct("UCASE RouteFab")]
 [assembly: AssemblyCopyright("UCASE MB")]
-[assembly: AssemblyVersion("1.0.11.0")]
-[assembly: AssemblyFileVersion("1.0.11.0")]
+[assembly: AssemblyVersion("1.0.13.0")]
+[assembly: AssemblyFileVersion("1.0.13.0")]
 [assembly: ComVisible(false)]
 
-namespace LaserCAM.OdooConnector
+namespace RouteFab.Connector
 {
     static class Program
     {

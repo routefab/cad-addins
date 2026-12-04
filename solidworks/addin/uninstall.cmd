@@ -9,6 +9,6 @@ if errorlevel 1 (
   exit /b 1
 )
 set REGASM=%windir%\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe
-"%REGASM%" /unregister "%~dp0bin\LaserCAM.SolidWorks.dll"
+"%REGASM%" /unregister "%~dp0bin\RouteFab.SolidWorks.dll"
 echo Unregistered.
 pause

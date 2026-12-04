@@ -1,4 +1,4 @@
-// Runs vault operations through the SolidWorks add-in's C# code (src/Vault.cs), for LaserCAM pdm/test/conformance.test.mjs.
+// Runs vault operations through the SolidWorks add-in's C# code (src/Vault.cs), for RouteFab pdm/test/conformance.test.mjs.
 //
 //   vault-ops.exe <vault folder> <working folder> <file with the operations as JSON>
 //
@@ -10,7 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
 static class VaultOps
 {

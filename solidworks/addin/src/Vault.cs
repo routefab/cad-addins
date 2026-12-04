@@ -11,8 +11,8 @@
 // read-only unless you own the item ("take ownership"), one owner at a time; the owner's check-in adds the changed
 // files as the next revision; nothing is ever overwritten or removed.
 //
-// No SolidWorks types here. The same rules, on the same files, are implemented in LaserCAM pdm/vault.mjs + work.mjs
-// (command line tool) and fusion/LaserCAM/lcvault.py (Fusion add-in); pdm/test/cross.test.mjs checks that they read
+// No SolidWorks types here. The same rules, on the same files, are implemented in RouteFab pdm/vault.mjs + work.mjs
+// (command line tool) and fusion/RouteFab/lcvault.py (Fusion add-in); pdm/test/cross.test.mjs checks that they read
 // each other's folders.
 using System;
 using System.Collections;
@@ -26,7 +26,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     /// <summary>Something the user can be told as it is (not owned, owned by someone else, not in the vault...).</summary>
     public class VaultException : Exception
@@ -698,10 +698,11 @@ namespace LaserCAM.SolidWorks
         /// <param name="children">new structure from the CAD system; null = the structure stays</param>
         /// <param name="take">file names of DXF / PDF / STEP of the working folder that go in (the person was asked)</param>
         /// <param name="left">filled with the DXF / PDF / STEP of the working folder that differ from the vault's and were not taken</param>
+        /// <param name="cadVersion">the release the CAD file is saved in ("2016"); null or "" = not told</param>
         /// <returns>the revision, and what changed (empty = nothing changed, no new revision)</returns>
         public static KeyValuePair<int, List<string>> CheckinWork(VaultRef vault, string name, string workDir, string user, string note = "", bool keep = false,
             string at = null, Dictionary<string, string> files = null, List<KeyValuePair<string, double>> children = null, bool major = false,
-            IEnumerable<string> take = null, List<VaultLeft> left = null)
+            IEnumerable<string> take = null, List<VaultLeft> left = null, string cadVersion = null)
         {
             var notTaken = new List<string>();
             var record = MustHave(vault, name);
@@ -736,6 +737,14 @@ namespace LaserCAM.SolidWorks
             at = at ?? NowIso();
             var entry = new VaultEntry { Name = S(record, "name"), Item = D(record["item"]), Files = paths, Major = major };
             entry.Children = children ?? A(record, "children").Select(c => new KeyValuePair<string, double>(S(D(c), "name"), N(D(c), "qty"))).ToList();
+            if (!string.IsNullOrEmpty(cadVersion))
+            {
+                // the release goes in with the revision and with the document; what else the document knows of its source stays
+                entry.CadVersion = cadVersion;
+                var had = record.ContainsKey("source") ? D(record["source"]) : null;
+                entry.Source = had != null ? new Dictionary<string, object>(had) : new Dictionary<string, object>();
+                entry.Source["cadVersion"] = cadVersion;
+            }
             var report = Checkin(vault, new[] { entry }, user, at, note);
             var now = ReadItem(vault, entry.Name);
             foreach (var kind in FileKinds)

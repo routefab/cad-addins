@@ -1,7 +1,7 @@
-// Send to RouteFab for an ASSEMBLY: one click sends everything LaserCAM needs -
+// Send to RouteFab for an ASSEMBLY: one click sends everything RouteFab needs -
 // the assembly data (the same as "Read data...") and a flat pattern DXF of every sheet metal part,
 // made by SolidWorks itself. No files to save or upload by hand.
-// LaserCAM opens with the assembly window; each flat pattern fills its own sheet (parts per sheet, weight, time).
+// RouteFab opens with the assembly window; each flat pattern fills its own sheet (parts per sheet, weight, time).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,7 +12,7 @@ using System.Windows.Forms;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public partial class Exporter
     {
@@ -26,7 +26,7 @@ namespace LaserCAM.SolidWorks
             public IComponent2 Comp;
             /// <summary>Files of the assemblies that hold this part directly (the sent assembly itself for a top-level part).</summary>
             public readonly HashSet<string> Parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            /// <summary>Bends, threads and countersinks of the part, counted from the data read for LaserCAM.</summary>
+            /// <summary>Bends, threads and countersinks of the part, counted from the data read for RouteFab.</summary>
             public PartFacts Facts = new PartFacts();
         }
 
@@ -37,7 +37,7 @@ namespace LaserCAM.SolidWorks
         ProductSetup.Store _setup = new ProductSetup.Store();
         string _asmPath = "";
         string _setupColor = "";
-        /// <summary>File path -> answer that goes to LaserCAM with this send (given now or remembered).</summary>
+        /// <summary>File path -> answer that goes to RouteFab with this send (given now or remembered).</summary>
         readonly Dictionary<string, SetupAnswer> _answers = new Dictionary<string, SetupAnswer>(StringComparer.OrdinalIgnoreCase);
         /// <summary>Files answered in this send (the others in <see cref="_answers"/> are remembered answers).</summary>
         readonly HashSet<string> _asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -106,7 +106,7 @@ namespace LaserCAM.SolidWorks
         /// <summary>
         /// The Send dialog for an assembly - the same one a single part gets:
         /// what to do, the Odoo product found by the number, the files.
-        /// Returns true when the sending goes on to LaserCAM (the product setup tables follow), false when there is
+        /// Returns true when the sending goes on to RouteFab (the product setup tables follow), false when there is
         /// nothing more to do: cancelled, or the files went straight to the Odoo product.
         /// </summary>
         bool AssemblySendDialog(IModelDoc2 model)
@@ -114,18 +114,27 @@ namespace LaserCAM.SolidWorks
             string title = CleanTitle(model.GetTitle());
             string number = AssemblyNumber(model);
             int pid = 0;
-            try { pid = OdooFindProduct(number); }
-            catch (Exception ex) { Log.Write("assembly send: the Odoo product lookup failed: " + ex.Message); }
+            // The lookup goes over the network before the Send dialog opens: the progress window says so meanwhile.
+            using (var prog = new ProgressForm("RouteFab - sending " + title))
+            {
+                KeepAbove(prog);
+                prog.Step(3, "Looking " + number + " up in Odoo...");
+                var watch = Stopwatch.StartNew();
+                try { pid = OdooFindProduct(number); }
+                catch (Exception ex) { Log.Write("assembly send: the Odoo product lookup failed: " + ex.Message); }
+                Log.Write("assembly send: the Odoo product lookup took " + watch.ElapsedMilliseconds + " ms (" + (pid > 0 ? "found" : "not found") + ")");
+                prog.Hide();
+            }
             bool part = !(model is IAssemblyDoc);
             using (var pick = new ProductPickerForm(_odoo, _s, number, title, pid, !part, part))
             {
                 var dr = Attention.ShowDialogInFront(pick, MainWindow());
                 if (dr != DialogResult.OK || pick.Mode == PickMode.Cancel) return false;
                 var action = pick.Action;
-                _s.SEND_MODE = action == SendAction.OdooFiles ? "odoo" : action == SendAction.LaserCamOnly ? "lasercam-only" : "lasercam";
+                _s.SEND_MODE = action == SendAction.OdooFiles ? "odoo" : action == SendAction.RouteFabOnly ? "routefab-only" : "routefab";
                 if (action == SendAction.OdooFiles) { if (part) _s.ATTACH_DXF = pick.SendDxf; _s.ATTACH_STEP = pick.SendStep; _s.ATTACH_PDF = pick.SendPdf; _s.ATTACH_CAD = pick.SendCad; }
                 try { _s.Save(); } catch { /* the choice is simply not remembered */ }
-                if (action == SendAction.LaserCamOnly)
+                if (action == SendAction.RouteFabOnly)
                 {
                     // Nothing is read from or written to Odoo from here on: the job travels without the Odoo connection.
                     _useOdoo = false;
@@ -138,9 +147,9 @@ namespace LaserCAM.SolidWorks
                     TellNumberDiffers(model, number, pick.Code);
                     number = pick.Code;
                 }
-                if (action == SendAction.LaserCAM) return true;
+                if (action == SendAction.RouteFab) return true;
 
-                // Files straight to the Odoo product: no nesting, no LaserCAM job.
+                // Files straight to the Odoo product: no nesting, no RouteFab job.
                 using (var prog = new ProgressForm("RouteFab - sending " + title))
                 {
                     _prog = prog;
@@ -177,7 +186,7 @@ namespace LaserCAM.SolidWorks
                 using (var f = new SettingsForm(_s)) { if (Attention.ShowDialogInFront(f, MainWindow()) == DialogResult.OK) f.Result.Save(); }
                 return;
             }
-            // With "Send to RouteFab and Odoo" the Odoo address and key travel with the job, so LaserCAM can create the products in Odoo.
+            // With "Send to RouteFab and Odoo" the Odoo address and key travel with the job, so RouteFab can create the products in Odoo.
             using (var prog = new ProgressForm("RouteFab - sending assembly " + CleanTitle(model.GetTitle())))
             {
                 _prog = prog;
@@ -192,7 +201,7 @@ namespace LaserCAM.SolidWorks
         {
             var asm = model as IAssemblyDoc;
             // A single part goes the same way as an assembly (one path): it is the product and its only
-            // sheet metal part, so it gets the same setup table, coating, bending, STEP and data file in LaserCAM.
+            // sheet metal part, so it gets the same setup table, coating, bending, STEP and data file in RouteFab.
             bool single = asm == null;
             if (single && model.GetType() != (int)swDocumentTypes_e.swDocPART) { Err("The active document is not a part or an assembly."); return; }
 
@@ -211,7 +220,7 @@ namespace LaserCAM.SolidWorks
             // troubleshooting. Only the last send is kept.
             try
             {
-                string dir = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "LaserCAM");
+                string dir = AppFolders.Data;
                 Directory.CreateDirectory(dir);
                 File.WriteAllText(Path.Combine(dir, "last-send-data.json"), dumpText, Encoding.UTF8);
             }
@@ -327,7 +336,7 @@ namespace LaserCAM.SolidWorks
             // 3. Flat pattern DXF of every sheet metal part. The part window opens for the export anyway, so the table
             // of that product is shown over it; a part that did not change and was answered before
             // is neither opened nor asked.
-            string tmp = Path.Combine(Path.GetTempPath(), "lasercam_assembly");
+            string tmp = Path.Combine(Path.GetTempPath(), "routefab_assembly");
             Directory.CreateDirectory(tmp);
             var parts = new List<object>();
             var failed = new List<string>();
@@ -408,8 +417,8 @@ namespace LaserCAM.SolidWorks
                         { "id", id }, { "name", id }, { "dxf", File.ReadAllText(dxfPath, Encoding.UTF8) }, { "quantity", Math.Max(1, sp.Count) },
                         { "thicknessMm", SheetThickness(sp.Doc) }, { "material", material }, { "gas", _s.DEFAULT_GAS },
                     });
-                // 3a. STEP of the part (setting EXPORT_STEP): it travels to LaserCAM with the job, and
-                // LaserCAM attaches it in Odoo when asked to. Not changed since an earlier send: the stored one is taken.
+                // 3a. STEP of the part (setting EXPORT_STEP): it travels to RouteFab with the job, and
+                // RouteFab attaches it in Odoo when asked to. Not changed since an earlier send: the stored one is taken.
                 if (_s.EXPORT_STEP)
                 {
                     stepCount++;
@@ -432,7 +441,7 @@ namespace LaserCAM.SolidWorks
                 }
             }
             // 3a2. STEP of every other made part (milled, turned, tube... - every STEP is sent):
-            // LaserCAM attaches it to the product of that part in Odoo. The sheet parts went first, so the size limits
+            // RouteFab attaches it to the product of that part in Odoo. The sheet parts went first, so the size limits
             // cut these off first.
             for (int i = 0; i < others.Count; i++)
             {
@@ -588,7 +597,7 @@ namespace LaserCAM.SolidWorks
             }
             if (parts.Count == 0 && list.Count > 0) { Err("The flat pattern export failed for every sheet metal part (" + list.Count + ")."); return; }
 
-            // 4. One LaserCAM job with everything.
+            // 4. One RouteFab job with everything.
             string number = AssemblyNumber(model);
             var body = new Dictionary<string, object>
             {
@@ -598,7 +607,7 @@ namespace LaserCAM.SolidWorks
                 { "number", number }, { "source", "SolidWorks" }, { "assembly", dump },
             };
             if (drawings.Count > 0) body["drawings"] = drawings.ToArray();
-            // The answers from the setup tables travel inside the assembly data: LaserCAM fills its Odoo plan from them.
+            // The answers from the setup tables travel inside the assembly data: RouteFab fills its Odoo plan from them.
             var dumpObj = Json.Obj(dump);
             if (dumpObj != null) dumpObj["setup"] = ProductSetup.ToJob(_setupColor, _answers, _asked);
             if (_useOdoo && _s.SEND_ODOO_FROM_APP)
@@ -612,7 +621,7 @@ namespace LaserCAM.SolidWorks
             string jobId = Json.Str(resp, "id"), jobUrl = Json.Str(resp, "url");
             if (jobId == "" || jobUrl == "") { Err("RouteFab did not return a job id."); return; }
             // 4b. STEP files are added to the job one by one (they would not fit into the one request next to the drawings),
-            // before the browser opens, so LaserCAM sees them from the start. A failed upload does not stop the sending.
+            // before the browser opens, so RouteFab sees them from the start. A failed upload does not stop the sending.
             int stepsSent = 0;
             for (int i = 0; i < steps.Count; i++)
             {

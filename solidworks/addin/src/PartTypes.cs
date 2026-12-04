@@ -1,6 +1,6 @@
 // The type of a part whose shape could not be recognised, chosen by the person when sending.
 // The choice is remembered per
-// part file in %APPDATA%\LaserCAM\part-types.json, so a part is asked about once; holding Shift on Send asks again.
+// part file in %APPDATA%\RouteFab\part-types.json, so a part is asked about once; holding Shift on Send asks again.
 // Nothing is written into the part itself.
 using System;
 using System.Collections.Generic;
@@ -9,7 +9,7 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class PartTypes
     {
@@ -27,7 +27,7 @@ namespace LaserCAM.SolidWorks
 
         public static string DefaultPath
         {
-            get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaserCAM"), "part-types.json"); }
+            get { return Path.Combine(AppFolders.Data, "part-types.json"); }
         }
 
         public static int IndexOf(string kind)

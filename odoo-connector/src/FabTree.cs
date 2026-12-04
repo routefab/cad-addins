@@ -3,7 +3,7 @@
 // holes are threads or countersinks comes from the CAD data file of the product (`<code>.cad.json`) and from the drawing.
 //
 // Every ticked bill of materials is walked down to the last level. The result is what the module puts into a whole
-// product job and what LaserCAM already reads:
+// product job and what RouteFab already reads:
 //   nodes - one row per place in the tree: code, name, qty (per parent), total (per one top product), level, parent
 //           (code), make, nest, files;
 //   nest  - the BOMs that go to nesting (each once);
@@ -14,9 +14,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using LaserCAM.SolidWorks;
+using RouteFab.SolidWorks;
 
-namespace LaserCAM.OdooConnector
+namespace RouteFab.Connector
 {
     public class FabNode
     {
@@ -50,7 +50,7 @@ namespace LaserCAM.OdooConnector
     {
         public const string CadTail = ".cad.json";
         public const int MaxNodes = 5000;
-        /// The LaserCAM server takes 30 MB per request; the margin is for the tables, the tree and JSON itself.
+        /// The RouteFab server takes 30 MB per request; the margin is for the tables, the tree and JSON itself.
         public const long JobBudgetB64 = 27L * 1024 * 1024;
         /// The server's own limit for the 3D models and CAD data files together.
         public const long WholeBudgetB64 = 24L * 1024 * 1024;
@@ -130,7 +130,7 @@ namespace LaserCAM.OdooConnector
         }
 
         /// Keeps the 3D models that fit into `maxB64` (base64 characters, in the order found); the rest are named in
-        /// `SkippedSteps`. The module has no such limit - this one is the LaserCAM server's limit for one job.
+        /// `SkippedSteps`. The module has no such limit - this one is the RouteFab server's limit for one job.
         public static void FitSteps(FabResult r, long maxB64)
         {
             long bytes = 0;

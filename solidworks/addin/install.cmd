@@ -8,19 +8,19 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist bin\LaserCAM.SolidWorks.dll (
-  echo bin\LaserCAM.SolidWorks.dll not found - run build.cmd first.
+if not exist bin\RouteFab.SolidWorks.dll (
+  echo bin\RouteFab.SolidWorks.dll not found - run build.cmd first.
   pause
   exit /b 1
 )
 set REGASM=%windir%\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe
-"%REGASM%" /codebase "%~dp0bin\LaserCAM.SolidWorks.dll"
+"%REGASM%" /codebase "%~dp0bin\RouteFab.SolidWorks.dll"
 if errorlevel 1 (
   echo REGISTRATION FAILED
   pause
   exit /b 1
 )
 echo.
-echo Registered. Start SolidWorks: Tools - Add-Ins - LaserCAM should be listed and checked.
+echo Registered. Start SolidWorks: Tools - Add-Ins - RouteFab should be listed and checked.
 echo Keep this folder where it is ^(the DLL is loaded from here^). To remove: uninstall.cmd.
 pause

@@ -7,7 +7,7 @@ using System.Net;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public static class Json
     {
@@ -38,7 +38,7 @@ namespace LaserCAM.SolidWorks
     {
         static Http()
         {
-            // .NET 4.5 defaults to TLS 1.0; both LaserCAM and Odoo need TLS 1.2.
+            // .NET 4.5 defaults to TLS 1.0; both RouteFab and Odoo need TLS 1.2.
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | ServicePointManager.SecurityProtocol;
         }
 
@@ -139,13 +139,13 @@ namespace LaserCAM.SolidWorks
         }
     }
 
-    /// LaserCAM server: session token, browser job, headless quote, job result.
-    public class LaserCamClient
+    /// RouteFab server: session token, browser job, headless quote, job result.
+    public class RouteFabClient
     {
         readonly string _api;
         readonly string _pid, _key;
         string _token;
-        public LaserCamClient(string api, string pid, string key) { _api = api.TrimEnd('/'); _pid = pid; _key = key; }
+        public RouteFabClient(string api, string pid, string key) { _api = api.TrimEnd('/'); _pid = pid; _key = key; }
 
         public void EnsureToken()
         {

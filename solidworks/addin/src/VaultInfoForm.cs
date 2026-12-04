@@ -15,7 +15,7 @@ using System.Linq;
 using System.Text;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public sealed class VaultInfoForm : Form
     {
@@ -26,7 +26,8 @@ namespace LaserCAM.SolidWorks
         readonly TabControl _tabs = new TabControl { Dock = DockStyle.Fill };
         readonly ListView _info = Columns("Field:150", "Value:470");
         readonly ListView _props = Columns("Property:200", "Value:420");
-        readonly ListView _history = Columns("Revision:70", "Date:115", "By:160", "Note:230", "Changed:110", "Saved in:110");
+        readonly ListView _history = Columns("Revision:70", "Date:115", "By:160", "Saved in:110", "Changed:110", "Note:230");
+        readonly Func<int, string> _releaseOf;   // the release of the vault's SolidWorks file of a revision, where the vault was not told; may be null
         readonly ListView _notes = Columns("Date:115", "By:160", "Note:410");
         readonly ListView _refs = Columns("Document:210", "Number:70", "Description:130", "Revision:65", "Project:120", "Quantity:60");
         readonly ListView _used = Columns("Document:210", "Number:70", "Description:130", "Latest Rev Used In:110", "Project:120", "Quantity:60");
@@ -40,9 +41,9 @@ namespace LaserCAM.SolidWorks
         static readonly Dictionary<string, string> FileText = new Dictionary<string, string>
             { { "cad", "SolidWorks file" }, { "drw", "SolidWorks drawing" }, { "step", "STEP model" }, { "dxf", "Flat pattern (DXF)" }, { "pdf", "Drawing (PDF)" }, { "f3d", "Fusion archive" } };
 
-        public VaultInfoForm(VaultRef vault, VaultRow r, IDictionary<string, VaultRow> rows, string accessWhy)
+        public VaultInfoForm(VaultRef vault, VaultRow r, IDictionary<string, VaultRow> rows, string accessWhy, Func<int, string> releaseOf = null)
         {
-            _vault = vault; _r = r;
+            _vault = vault; _r = r; _releaseOf = releaseOf;
             _record = Vault.ReadItem(vault, r.Name) ?? new Dictionary<string, object>();
             Text = "Document Information";
             StartPosition = FormStartPosition.CenterParent;
@@ -167,9 +168,12 @@ namespace LaserCAM.SolidWorks
             if (first != null) Row(_info, "Put into the vault", When(Vault.S(first, "at")) + "   by " + Vault.S(first, "by"));
             if (last != null) Row(_info, "Last changed", When(Vault.S(last, "at")) + "   by " + Vault.S(last, "by"));
             Row(_info, "Files", string.Join(", ", r.Files.Select(k => FileText.ContainsKey(k) ? FileText[k] : k)));
+            // The release the SolidWorks file is saved in, when it is known; else the program the document came from.
+            string saved = ReleaseText(r.Rev);
+            if (saved != "") Row(_info, "Saved in", saved);
             if (source != null)
             {
-                string made = SwFileVersion.Label(Vault.S(source, "cad"), Vault.S(source, "cadVersion"));
+                string made = saved != "" ? "" : SwFileVersion.Label(Vault.S(source, "cad"), Vault.S(source, "cadVersion"));
                 if (made != "") Row(_info, "Made with", made);
                 if (r.CadFile == "" && Vault.S(source, "file") != "") Row(_info, "Library file", Vault.S(source, "file"));
                 if (Vault.S(source, "config") != "") Row(_info, "Configuration", Vault.S(source, "config"));
@@ -213,13 +217,23 @@ namespace LaserCAM.SolidWorks
             return Convert.ToString(value, CultureInfo.InvariantCulture);
         }
 
+        /// <summary>"SolidWorks 2016": the release the SolidWorks file of a revision is saved in - what the vault
+        /// recorded, else what the caller finds out about the vault's file; "" when it is not known.</summary>
+        string ReleaseText(int rev)
+        {
+            if (_r.CadFile == "") return "";
+            string year = SwFileVersion.EffectiveYear(_record, rev);
+            if (year == "" && _releaseOf != null) { try { year = _releaseOf(rev) ?? ""; } catch { year = ""; } }
+            return year == "" ? "" : SwFileVersion.Label("solidworks", year);
+        }
+
         void FillHistory()
         {
             foreach (var h in Vault.A(_record, "history").AsEnumerable().Reverse())
             {
                 var e = Vault.D(h);
-                Row(_history, Vault.LabelAt(_record, Vault.I(e, "rev")), When(Vault.S(e, "at")), Vault.S(e, "by"), Vault.S(e, "note"), string.Join(", ", Vault.A(e, "changed").Select(c => Convert.ToString(c))),
-                    SwFileVersion.OfRevision(_record, Vault.I(e, "rev")));
+                Row(_history, Vault.LabelAt(_record, Vault.I(e, "rev")), When(Vault.S(e, "at")), Vault.S(e, "by"), ReleaseText(Vault.I(e, "rev")),
+                    string.Join(", ", Vault.A(e, "changed").Select(c => Convert.ToString(c))), Vault.S(e, "note"));
             }
             foreach (var n in Vault.A(_record, "notes").AsEnumerable().Reverse())
             {

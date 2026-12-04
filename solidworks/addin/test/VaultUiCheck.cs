@@ -12,8 +12,8 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
-using LaserCAM.SolidWorks;
-using LaserCAM.OdooConnector;
+using RouteFab.SolidWorks;
+using RouteFab.Connector;
 
 static class VaultUiCheck
 {

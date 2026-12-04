@@ -1,4 +1,4 @@
-// Small progress window: the user sees what the add-in is doing (export, Odoo, LaserCAM, uploads) instead of waiting
+// Small progress window: the user sees what the add-in is doing (export, Odoo, RouteFab, uploads) instead of waiting
 // blindly until the browser opens.
 //
 // The window lives on its OWN thread, so that it can be moved at any time: the add-in
@@ -11,7 +11,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public sealed class ProgressForm : IDisposable
     {

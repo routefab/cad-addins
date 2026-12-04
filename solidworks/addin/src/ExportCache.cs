@@ -2,14 +2,14 @@
 // taken again when nothing it depends on has changed, so sending the same product twice does not wait for SolidWorks.
 // This file is the plain part: keys, file stamps, the folder with stored files. What "unchanged" means for a part
 // or a drawing is decided in AssemblySend.cs.
-// Folder: %APPDATA%\LaserCAM\cache (this PC only). Files not used for 45 days are removed.
+// Folder: %APPDATA%\RouteFab\cache (this PC only). Files not used for 45 days are removed.
 using System;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     static class ExportCache
     {
@@ -18,7 +18,7 @@ namespace LaserCAM.SolidWorks
 
         public static string DefaultDir
         {
-            get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaserCAM"), "cache"); }
+            get { return Path.Combine(AppFolders.Data, "cache"); }
         }
 
         /// <summary>One key from everything the export depends on. Every part is length-prefixed, so "a","bc" differs from "ab","c".</summary>

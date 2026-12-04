@@ -14,7 +14,7 @@ RouteFab app  --"Save to Odoo" (fixes CSV / new products JSON)-->  RouteFab serv
 
 1. Start **RouteFab Odoo Connector** (Start menu). First start asks for the keys once: `LC_PID` / `LC_KEY`
    (your RouteFab contact id + key) and `ODOO_URL` / `ODOO_API_KEY` (Odoo: My Profile - Account Security -
-   New API Key). Stored in `%APPDATA%\LaserCAM\solidworks-settings.json`, shared with the SolidWorks add-in.
+   New API Key). Stored in `%APPDATA%\RouteFab\solidworks-settings.json`, shared with the SolidWorks add-in.
 2. Type a product code or name, Search. The list shows the newest 100 bills of materials: code, product,
    components, the sheet line (raw material named like `3x1250x2500`), the laser work center and whether a DXF
    is attached (grey = no DXF).
@@ -62,7 +62,7 @@ From 1.4.0 the Connector tells you when a newer version is available. At start i
 (`<LC_API>/addins/version`) at most once a day, on a background thread; the request carries no data about you,
 your PC or your files. If a newer version exists you are asked once whether to open the download - nothing is
 downloaded or installed without your click, and "No" is remembered for a week. Switch it off with
-`CHECK_UPDATES` in Settings. The check and your answer are kept in `%APPDATA%\LaserCAM\update-check.json`.
+`CHECK_UPDATES` in Settings. The check and your answer are kept in `%APPDATA%\RouteFab\update-check.json`.
 
 ## Odoo versions
 
@@ -71,8 +71,8 @@ Odoo 14 and newer (operations on the BOM; Odoo 18+ Product Capacities). Odoo Onl
 ## Build
 
 `build.cmd` (C# compiler that ships with Windows; shares `Http.cs`, `Settings.cs`, `SettingsForm.cs`,
-`Branding.cs` with `..\solidworks\addin\src`). Output `bin\LaserCAM.OdooConnector.exe`. Installed by the combined
-`installer\LaserCAM-Setup.iss` (component "Odoo Connector").
+`Branding.cs` with `..\solidworks\addin\src`). Output `bin\RouteFab.Connector.exe`. Installed by the combined
+`installer\RouteFab-Setup.iss` (component "Odoo Connector").
 
 Server side: `packages/server/src/odoo-bridge.ts` (port of the module's import wizard) and the routes
 `POST /api/odoo-job`, `GET /api/lasercam/nest/job/<token>`, `POST /api/lasercam/nest/result/<token>`,

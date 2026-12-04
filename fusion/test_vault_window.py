@@ -16,7 +16,7 @@ import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ADDIN = os.path.join(HERE, "LaserCAM", "LaserCAM.py")
+ADDIN = os.path.join(HERE, "RouteFab", "RouteFab.py")
 
 
 class Coll(list):
@@ -67,7 +67,7 @@ def load_addin():
         setattr(core, name, type(name, (object,), {}))
     adsk.core, adsk.fusion = core, fusion
     sys.modules["adsk"], sys.modules["adsk.core"], sys.modules["adsk.fusion"] = adsk, core, fusion
-    spec = importlib.util.spec_from_file_location("lasercam_addin_vault_window", ADDIN)
+    spec = importlib.util.spec_from_file_location("routefab_addin_vault_window", ADDIN)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -191,7 +191,11 @@ class Listing(Base):
 
     def test_the_working_folder_has_a_default(self):
         self.settings["PDM_WORKDIR"] = ""
-        self.assertEqual(self.do("list")["workDir"], os.path.join(os.path.expanduser("~"), "Documents", "LaserCAM Vault"))
+        # Documents\RouteFab Vault; on a PC where only the folder of a version before 1.17 is there, that one
+        docs = os.path.join(os.path.expanduser("~"), "Documents")
+        new, old = os.path.join(docs, "RouteFab Vault"), os.path.join(docs, "LaserCAM Vault")
+        expected = old if not os.path.isdir(new) and os.path.isdir(old) else new
+        self.assertEqual(self.do("list")["workDir"], expected)
 
 
 class Opening(Base):

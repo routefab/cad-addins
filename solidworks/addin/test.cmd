@@ -20,7 +20,7 @@ if errorlevel 1 (
 )
 "%OUT%\shape-test.exe"
 if errorlevel 1 set FAILED=1
-"%CSC%" /nologo /target:exe /out:"%OUT%\settings-test.exe" /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Security.dll src\Settings.cs test\SettingsTest.cs
+"%CSC%" /nologo /target:exe /out:"%OUT%\settings-test.exe" /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Security.dll src\Settings.cs src\AppFolders.cs test\SettingsTest.cs
 if errorlevel 1 (
   echo TEST BUILD FAILED
   exit /b 1
@@ -43,8 +43,8 @@ if errorlevel 1 (
 )
 "%OUT%\progress-test.exe"
 if errorlevel 1 set FAILED=1
-rem The vault rules (src\Vault.cs): the same scenarios are run through this code, the LaserCAM command line tool and the
-rem Fusion add-in, and what each answers and leaves on the disk is compared. Needs node and python, and the LaserCAM
+rem The vault rules (src\Vault.cs): the same scenarios are run through this code, the RouteFab command line tool and the
+rem Fusion add-in, and what each answers and leaves on the disk is compared. Needs node and python, and the RouteFab
 rem pdm folder next to the add-ins; skipped with a note where those are not there.
 set CONF=%~dp0..\..\pdm\test\conformance.test.mjs
 where node >nul 2>nul

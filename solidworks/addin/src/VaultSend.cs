@@ -9,7 +9,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace LaserCAM.SolidWorks
+namespace RouteFab.SolidWorks
 {
     public partial class Exporter
     {
@@ -64,7 +64,7 @@ namespace LaserCAM.SolidWorks
             object docObj;
             string rootStem = data.TryGetValue("document", out docObj) ? Path.GetFileNameWithoutExtension(Json.Str(Json.Obj(docObj), "path")) : "";
             var latin1 = Encoding.GetEncoding(28591);
-            string outDir = Path.Combine(Path.GetTempPath(), "lasercam_assembly", "vault");
+            string outDir = Path.Combine(Path.GetTempPath(), "routefab_assembly", "vault");
             foreach (string a in assemblies)
             {
                 Dictionary<string, string> f;
