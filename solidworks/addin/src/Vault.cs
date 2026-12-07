@@ -118,6 +118,10 @@ namespace RouteFab.SolidWorks
         public string DrwLabel = "";
         /// <summary>File names of the CAD file and of its drawing in the vault ("" = none).</summary>
         public string CadFile = "", DrwFile = "";
+        /// <summary>The release year the newest CAD file is saved in ("2016"); "" = the vault was not told.</summary>
+        public string CadYear = "";
+        /// <summary>The newest CAD file of the document in the vault, with its folder ("" = none).</summary>
+        public string CadPath = "";
         /// <summary>Every revision, newest first: number and label.</summary>
         public List<KeyValuePair<int, string>> Revisions = new List<KeyValuePair<int, string>>();
         public List<string> Notes = new List<string>();                                                 // newest first, ready to show
@@ -575,6 +579,33 @@ namespace RouteFab.SolidWorks
             return new Dictionary<string, object> { { "format", WorkFormat }, { "version", 1 }, { "files", new Dictionary<string, object>() } };
         }
         static void WriteWork(string workDir, Dictionary<string, object> work) { WriteJson(Path.Combine(workDir, WorkFile), work); }
+
+        /// <summary>The revision the working copy of that file was made from, as the working folder remembers it;
+        /// 0 = the vault did not put that file there.</summary>
+        public static int WorkRevision(string workDir, string fileName)
+        {
+            if (string.IsNullOrEmpty(workDir) || string.IsNullOrEmpty(fileName) || !Directory.Exists(workDir)) return 0;
+            var known = Known(ReadWork(workDir), fileName);
+            return known == null ? 0 : I(known, "rev");
+        }
+
+        /// <summary>The release year of the CAD file a document has at a revision ("2016"). A revision that did not
+        /// change the CAD file (only a flat pattern, a drawing PDF, the export of another program...) carries the year
+        /// on; a revision that changed the CAD file without telling the release is not known ("") - nothing is
+        /// guessed. Only a year counts: the version another CAD program wrote with its own revision says nothing about
+        /// this file.</summary>
+        public static string CadYearAt(Dictionary<string, object> record, int rev)
+        {
+            if (record == null) return "";
+            string year = "";
+            foreach (var e in A(record, "history").Select(D).Where(e => e != null && I(e, "rev") <= rev).OrderBy(e => I(e, "rev")))
+            {
+                string told = S(e, "cadVersion").Trim();
+                if (Regex.IsMatch(told, @"^(?:19|20)\d\d$")) year = told;
+                else if (A(e, "changed").Any(c => Convert.ToString(c) == "cad")) year = "";
+            }
+            return year;
+        }
         static Dictionary<string, object> Known(Dictionary<string, object> work, string fileName)
         {
             object v;
@@ -730,10 +761,33 @@ namespace RouteFab.SolidWorks
                         continue;
                     }
                 }
-                else if (known != null && I(known, "rev") < I(f, "rev"))
+                else if (known != null && I(known, "rev") < I(f, "rev") && !B(known, "older"))   // an older revision chosen on purpose goes in: that is going back
                     throw new VaultException("the working copy of \"" + S(record, "name") + "\" was made from an older revision (r" + I(known, "rev") + ") than the vault now holds (r" + I(f, "rev") + "); open it again first");
                 paths[kind] = dest;
             }
+            // Going back: with the CAD file of an older revision its flat pattern, drawing PDF and STEP of that revision
+            // come back too, unless newer ones are given - the vault's newest ones belong to the file that is left behind.
+            var cadFile = D(FileOf(record, "cad"));
+            var cadKnown = cadFile == null ? null : Known(work, S(cadFile, "name"));
+            string cadGiven;
+            if (cadKnown != null && B(cadKnown, "older") && paths.TryGetValue("cad", out cadGiven)
+                && string.Equals(Path.GetFullPath(cadGiven), Path.GetFullPath(Path.Combine(workDir, S(cadFile, "name"))), StringComparison.OrdinalIgnoreCase))
+                foreach (var kind in ExportKinds)
+                {
+                    var f = D(FileOf(record, kind));
+                    if (f == null || paths.ContainsKey(kind)) continue;
+                    string was = FileAtRevision(vault, record, kind, I(cadKnown, "rev"));
+                    if (was == "" || Sha1File(was) == S(f, "sha1")) continue;
+                    paths[kind] = was;
+                    // the working folder's untouched copy of what was the newest one follows
+                    string copy = Path.Combine(workDir, S(f, "name"));
+                    if (File.Exists(copy) && Sha1File(copy) == S(f, "sha1"))
+                    {
+                        bool readOnly = (File.GetAttributes(copy) & FileAttributes.ReadOnly) != 0;
+                        CopyOver(was, copy);
+                        SetWritable(copy, !readOnly);
+                    }
+                }
             at = at ?? NowIso();
             var entry = new VaultEntry { Name = S(record, "name"), Item = D(record["item"]), Files = paths, Major = major };
             entry.Children = children ?? A(record, "children").Select(c => new KeyValuePair<string, double>(S(D(c), "name"), N(D(c), "qty"))).ToList();
@@ -785,6 +839,7 @@ namespace RouteFab.SolidWorks
                     CadFile = S(D(FileOf(record, "cad")), "name"), DrwFile = S(D(FileOf(record, "drw")), "name"),
                 };
                 if (row.DrwFile != "") row.DrwLabel = LabelAt(record, Math.Max(1, I(D(FileOf(record, "drw")), "rev")));
+                if (row.CadFile != "") { row.CadYear = CadYearAt(record, row.Rev); row.CadPath = FilePath(vault, record, "cad") ?? ""; }
                 foreach (var c in A(record, "children"))
                 {
                     row.Children.Add(new KeyValuePair<string, double>(S(D(c), "key"), N(D(c), "qty")));

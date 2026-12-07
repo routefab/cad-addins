@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_routefab_addin import load_addin                        # noqa: E402
-from test_assembly_send import Coll, Comp, make_vault, model       # noqa: E402
+from test_assembly_send import Coll, Comp, make_vault, model, ro_vault       # noqa: E402
 
 
 def P(x, y, z):
@@ -160,6 +160,32 @@ class Threads(unittest.TestCase):
         got = self.m.model_holes(part(sides, threads=[thread("M4x0.7", [], hole=hole)]))
         self.assertEqual(got["threads"], [{"size": "M4", "count": 2}])
 
+    def test_a_tapped_hole_whose_thread_is_not_among_the_thread_features_is_read_from_the_hole(self):
+        # Fusion keeps the thread of a tapped hole out of the timeline; should it be missing from the list of thread
+        # features as well, the hole feature still shows it
+        faces = tapped(0.165, 0.0, 0.0) + tapped(0.165, 2.0, 0.0)
+        hole = types.SimpleNamespace(isSuppressed=False, sideFaces=Coll(faces))
+        hole.thread = thread("M4x0.7", hole=hole)
+        comp = part(faces, [])
+        comp.features.holeFeatures = Coll([hole, types.SimpleNamespace(isSuppressed=False, thread=None)])
+        self.assertEqual(self.m.model_holes(comp)["threads"], [{"size": "M4", "count": 2}])
+
+    def test_a_tapped_hole_listed_both_ways_is_counted_once(self):
+        faces = tapped(0.165, 0.0, 0.0)
+        hole = types.SimpleNamespace(isSuppressed=False, sideFaces=Coll(faces))
+        hole.thread = thread("M4x0.7", hole=hole)
+        comp = part(faces, [hole.thread])
+        comp.features.holeFeatures = Coll([hole])
+        self.assertEqual(self.m.model_holes(comp)["threads"], [{"size": "M4", "count": 1}])
+
+    def test_a_suppressed_tapped_hole_is_not_there(self):
+        faces = tapped(0.165, 0.0, 0.0)
+        hole = types.SimpleNamespace(isSuppressed=True, sideFaces=Coll(faces))
+        hole.thread = thread("M4x0.7", hole=hole)
+        comp = part(faces, [])
+        comp.features.holeFeatures = Coll([hole])
+        self.assertEqual(self.m.model_holes(comp)["threads"], [])
+
     def test_a_feature_whose_faces_cannot_be_read_still_counts_once_and_says_so(self):
         got = self.m.model_holes(part([], threads=[thread("M4x0.7", [])]))
         self.assertEqual(got["threads"], [{"size": "M4", "count": 1}])
@@ -173,36 +199,36 @@ class NothingToRead(unittest.TestCase):
 
 
 class InTheDocument(unittest.TestCase):
-    """What goes to RouteFab: the model in Fusion is the truth; what it does not show stays as the vault had it."""
+    """What goes to RouteFab: the holes the model in Fusion shows, and nothing the vault says about them."""
     def setUp(self):
         self.m = load_addin()
         self.m.LOG_PATH = os.path.join(tempfile.mkdtemp(prefix="lc-log-"), "fusion-addin.log")
-        self.vault = self.m.vault_open(make_vault(tempfile.mkdtemp(prefix="lc-vault-")))
+        self.vault = ro_vault(make_vault(os.path.join(tempfile.mkdtemp(prefix="lc-vault-"), "v")))
         self.design, self.c = model()
 
-    def item(self, name):
+    def item(self, name, vault=None):
         nodes, root = self.m.asm_tree(self.design.rootComponent)
-        doc, _info = self.m.asm_doc(nodes, root, self.vault)
+        doc, _info = self.m.asm_doc(nodes, root, vault)
         return [i for i in doc["items"] if i["name"] == name][0]
 
     def give(self, comp, faces=(), threads=()):
         comp.bRepBodies = Coll([types.SimpleNamespace(isSheetMetal=False, material=None, faces=Coll(faces))])
         comp.features = types.SimpleNamespace(threadFeatures=Coll(threads))
 
-    def test_the_model_wins_over_the_vault(self):
+    def test_threads_and_countersinks_are_the_ones_of_the_model(self):
         faces = tapped(0.165, 0.0, 0.0) + tapped(0.165, 2.0, 0.0) + tapped(0.165, 4.0, 0.0) + countersunk(8.0, 0.0)
         self.give(self.c["plate"], faces, [thread("M4x0.7", faces[:6])])          # the vault says M4 x2 and no countersink
-        item = self.item("101-PLATE")
+        item = self.item("101-PLATE", self.vault)
         self.assertEqual(item["threads"], [{"size": "M4", "count": 3}])
         self.assertEqual(item["countersinks"], 1)
 
-    def test_what_the_model_does_not_show_stays_as_the_vault_had_it(self):
+    def test_what_the_model_does_not_show_is_not_taken_from_the_vault(self):
         self.give(self.c["plate"], [cyl(0.165, 0.0, 0.0, 0.0, 0.2)], [])          # an imported body: plain holes only
-        item = self.item("101-PLATE")
-        self.assertEqual(item["threads"], [{"size": "M4", "count": 2}])
+        item = self.item("101-PLATE", self.vault)                                 # the vault says M4 x2
+        self.assertNotIn("threads", item)
         self.assertNotIn("countersinks", item)
 
-    def test_a_part_the_vault_does_not_know_gets_them_from_the_model_too(self):
+    def test_any_made_part_gets_them_from_the_model(self):
         faces = tapped(0.25, 0.0, 0.0) + countersunk(3.0, 0.0) + countersunk(5.0, 0.0)
         self.give(self.c["block"], faces, [thread("M6x1", faces[:2])])
         item = self.item("130-BLOCK")
@@ -211,7 +237,8 @@ class InTheDocument(unittest.TestCase):
 
     def test_a_purchased_part_is_not_searched_for_holes(self):
         self.give(self.c["nut"], countersunk(0.0, 0.0), [thread("M4x0.7", tapped(0.165, 0.0, 0.0))])
-        item = self.item("900-DIN934 M4")
+        self.c["nut"].isLibraryItem = True                                        # a part of Fusion's fastener library
+        item = self.item("hex nut_din_900-DIN934 M4")
         self.assertNotIn("threads", item)
         self.assertNotIn("countersinks", item)
 
@@ -224,7 +251,7 @@ class InTheDocument(unittest.TestCase):
         self.assertIn("101-PLATE", text)
         self.assertIn("M4 x1", text)
         self.assertIn("countersinks 1", text)
-        self.assertIn("the vault had M4 x2", text)
+        self.assertNotIn("vault", text)
 
 
 if __name__ == "__main__":

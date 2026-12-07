@@ -44,22 +44,35 @@ button sends the whole product: the structure with quantities, the flat pattern 
 the STEP models go to RouteFab as one job. RouteFab opens with the product tree; nesting and "Create in Odoo" happen
 there. No questions are asked in Fusion.
 
-Where the data of a part comes from:
+Everything that is sent is read from the model in Fusion. The vault is a place to keep files: nothing is taken from it
+when you send.
 
-1. **The vault** (setting `PDM_VAULT`, "Vault folder" in RouteFab Settings) - a shared folder that holds every part by
-   name with its data (kind, number, material, thickness, bends, threads) and files (STEP, flat pattern DXF, drawing
-   PDF). A model that came into Fusion through STEP is plain solids; with the vault its parts keep everything the
-   original CAD system knew. The vault is filled outside Fusion (RouteFab `pdm/`).
-2. **Fusion itself** for a part the vault does not hold: a sheet metal component gives its thickness, material and
-   flat pattern; any made part gives its STEP (setting `EXPORT_STEP`).
-3. **Threads and countersinks always from the model in Fusion**, for every made part: threads from the thread features
-   of the component (a tapped hole of the Hole command counts too), countersinks from the shape - a conical face of a
-   hole that opens from a smaller round edge to a larger one. What the model does not show (a body that came through
-   STEP has no thread features) stays as the vault had it. The log `%APPDATA%\RouteFab\fusion-addin.log` says what was
-   read for each part.
+1. **Structure** - the components of the design with their quantities.
+2. **Data of a part** - the number from the name (`101-PLATE` -> `101`) or the Part Number, the material of the body,
+   mass and size. A component with a sheet metal body is a sheet part with the thickness of its sheet metal rule. A
+   part of Fusion's fastener library is a bought part. Any other part goes as "other" and is set up in RouteFab.
+3. **Flat pattern** - made by Fusion from the sheet metal body. A sheet part that is a plain solid in Fusion (a body
+   that came through STEP, a part modelled without the sheet metal tools) is converted to Fusion sheet metal on the
+   way, so it gets its flat pattern too. Whether a plain solid is a sheet part is RouteFab's word, not the add-in's:
+   the add-in sends RouteFab the STEP of the body and converts what RouteFab takes for a sheet part; the rule of
+   Fusion's library is picked by the material of the body. Where RouteFab cannot tell, you are asked once, and the
+   answer is kept in the design with the part. The conversion changes the design - the closing message names every
+   part that was converted; save the design to keep it. What Fusion refuses to convert is named too and goes with
+   its STEP. A RouteFab that gives no answer changes nothing: the plain solids go as they are, and you are told.
+4. **STEP** - exported by Fusion for every item that is not bought (setting `EXPORT_STEP`).
+5. **Drawing PDF** - made by Fusion from its own drawings of the design and of the designs linked into it. Fusion
+   opens each drawing, exports it and closes it again; one you have open stays open. Which drawing belongs to which
+   part goes by the name: a drawing named after a part ("101-PLATE Drawing") is the drawing of that part; the one
+   other drawing of a design belongs to the part with the name of that design; a part sent alone takes the only
+   drawing there is. Drawings that fit no part are listed in the closing message. The design must be saved in
+   Fusion - an unsaved one has no drawings.
+6. **Threads and countersinks** - for every made part: threads from the thread features of the component and from
+   the tapped holes of the Hole command, countersinks from the shape - a conical face of a hole that opens from a
+   smaller round edge to a larger one. A body that came through STEP has no thread features, so it shows none. The
+   log `%APPDATA%\RouteFab\fusion-addin.log` says what was read for each part.
 
-The structure always comes from the Fusion model. When it differs from the structure the vault holds (for example a
-STEP file leaves hidden parts out), the closing message lists the differences.
+The sending starts right after you press the button, when Fusion has finished the command: only then can it open and
+close the drawings.
 
 ## One part
 
@@ -112,7 +125,7 @@ also edit the file by hand). The keys match the VBA macro constants:
 | `QUANTITY` | `1` | quantity for the quote (sheet count); weight/time are per piece |
 | `OPEN_APP` | `true` | true: open RouteFab in the browser; false: silent `/api/quote` + write to Odoo from the add-in |
 | `SEND_ODOO_FROM_APP` | `true` | true: RouteFab's "Save to Odoo" writes to Odoo directly (credentials travel with the job, server memory only) |
-| `PDM_VAULT` | `""` | folder of the shared vault (part data, flat patterns, drawings, STEP by part name); empty = no vault |
+| `PDM_VAULT` | `""` | folder of the shared vault (the "Vault" button: open, take ownership, check in); empty = no vault |
 | `PDM_WORKDIR` | `""` | your working folder: copies of the files opened from the vault; empty = `Documents\RouteFab Vault` |
 | `EXPORT_STEP` | `true` | sending an assembly: the STEP models travel to RouteFab too |
 

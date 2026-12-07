@@ -13,18 +13,19 @@ namespace RouteFab.SolidWorks
     public static class SwFileVersion
     {
         /// <summary>The release year of the last save, out of the version history SolidWorks gives for a file: one entry
-        /// for every release the file was saved in, oldest first, written as "9000[2016]". An entry without the year is
-        /// read by its number (9000 = 2016, one thousand more every year). "" when nothing can be read.</summary>
+        /// for every release the file was saved in, oldest first, written as "9000[2016/286]". The release is read
+        /// from the number (9000 = 2016, one thousand more every year). The year in the brackets is when that
+        /// SolidWorks was built - the first service pack of a release is built the year before - so it is taken only
+        /// when the number is not understood. "" when nothing can be read.</summary>
         public static string YearOf(IEnumerable<string> history)
         {
             string last = history == null ? null : history.LastOrDefault(h => !string.IsNullOrWhiteSpace(h));
             if (last == null) return "";
-            var year = Regex.Match(last, @"\[\s*((?:19|20)\d\d)");
-            if (year.Success) return year.Groups[1].Value;
             var number = Regex.Match(last, @"^\s*(\d{4,5})\b");
             int n;
             if (number.Success && int.TryParse(number.Groups[1].Value, out n) && n >= 5000 && n % 1000 == 0) return (2007 + n / 1000).ToString();
-            return "";
+            var year = Regex.Match(last, @"\[\s*((?:19|20)\d\d)");
+            return year.Success ? year.Groups[1].Value : "";
         }
 
         /// <summary>The release year of the running SolidWorks out of its revision number ("24.x" = 2016).</summary>
@@ -68,15 +69,22 @@ namespace RouteFab.SolidWorks
         /// without telling the release is not known ("") - nothing is guessed.</summary>
         public static string EffectiveYear(Dictionary<string, object> record, int rev)
         {
-            if (record == null) return "";
-            string year = "";
-            foreach (var e in Vault.A(record, "history").Select(Vault.D).Where(e => e != null && Vault.I(e, "rev") <= rev).OrderBy(e => Vault.I(e, "rev")))
-            {
-                string told = Vault.S(e, "cadVersion");
-                if (told != "") year = told;
-                else if (Vault.A(e, "changed").Any(c => Convert.ToString(c) == "cad")) year = "";
-            }
-            return year;
+            return Vault.CadYearAt(record, rev);
+        }
+
+        /// <summary>A check-in of a file saved in an older release than the vault's newest file. From the owner it goes
+        /// in: the person took the document to go back to the older release, and the newer revision stays in the
+        /// history. From anybody else it does not: it is an old copy, and it would cover the newer file.</summary>
+        public static bool OlderFileGoesIn(string vaultYear, string fileYear, bool mine)
+        {
+            return !IsNewer(vaultYear, fileYear) || mine;
+        }
+
+        /// <summary>What the tree of the vault says next to a document whose file is saved in a newer release than the
+        /// SolidWorks running: which release that is. "" - nothing to say (the same or an older release, or not known).</summary>
+        public static string RowNote(string docYear, string runningYear)
+        {
+            return IsNewer(docYear, runningYear) ? "SolidWorks " + docYear + " - newer than this SolidWorks" : "";
         }
 
         /// <summary>Is release <paramref name="year"/> newer than <paramref name="than"/>? A year that is not known is
@@ -103,12 +111,38 @@ namespace RouteFab.SolidWorks
         /// <summary>The newest revision of a document that a SolidWorks of release <paramref name="runningYear"/> can
         /// open: the newest one whose CAD file is not saved in a newer release. 0 = there is none (the document was
         /// first saved in a newer release).</summary>
-        public static int RevisionFor(Dictionary<string, object> record, string runningYear)
+        /// <param name="ask">for revisions the vault was not told the release of: finds it out from the file itself
+        /// (see <see cref="YearAt"/>); null = nobody to ask, such a revision is not held back</param>
+        public static int RevisionFor(Dictionary<string, object> record, string runningYear, Func<int, string> ask = null)
         {
             if (record == null) return 0;
             for (int rev = Vault.I(record, "rev"); rev >= 1; rev--)
-                if (!IsNewer(EffectiveYear(record, rev), runningYear)) return rev;
+                if (!IsNewer(YearAt(record, rev, ask), runningYear)) return rev;
             return 0;
+        }
+
+        /// <summary>Which revision of a document inside an assembly comes to the working folder when the assembly is
+        /// opened. The older revision that is open in the CAD program stays; a document that is not open comes as
+        /// the newest one - or, when the newest is saved in a newer SolidWorks, as the last revision this one can open.</summary>
+        /// <param name="chosen">the older revision of the document that is open now (0 = it is not open)</param>
+        /// <param name="why">chosen | newest | release (the last one for this SolidWorks; the answer 0 = there is none)</param>
+        public static int InsideRevision(Dictionary<string, object> record, int chosen, string runningYear, Func<int, string> ask, out string why)
+        {
+            int newest = Vault.I(record, "rev");
+            if (chosen > 0 && chosen < newest && !IsNewer(YearAt(record, chosen, ask), runningYear)) { why = "chosen"; return chosen; }
+            if (!IsNewer(YearAt(record, newest, ask), runningYear)) { why = "newest"; return newest; }
+            why = "release";
+            return RevisionFor(record, runningYear, ask);
+        }
+
+        /// <summary>The release year of the CAD file a document has at a revision: what the vault recorded; when the
+        /// vault was not told (a check-in that could not ask), what <paramref name="ask"/> finds out about the file
+        /// of that revision. "" = not known.</summary>
+        public static string YearAt(Dictionary<string, object> record, int rev, Func<int, string> ask)
+        {
+            string year = EffectiveYear(record, rev);
+            if (year != "" || ask == null || record == null) return year;
+            return Year(ask(rev));
         }
     }
 }

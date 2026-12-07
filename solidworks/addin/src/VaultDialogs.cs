@@ -287,6 +287,7 @@ namespace RouteFab.SolidWorks
         public string Revision = "";      // what it has now ("" for a new one)
         public bool IsAssembly, Picked;
         public VaultEntry Entry;          // the data and the structure, as read from the CAD system
+        public string CadVersion = "";    // the release the working copy is saved in, when there is no Entry ("" = not asked)
     }
 
     /// <summary>The check-in list, as Workgroup PDM showed it: every document of what is open, what will happen to

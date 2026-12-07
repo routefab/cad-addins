@@ -16,11 +16,11 @@
 ; use) stays, and the add-ins keep using it (AppFolders.cs, own_folder in RouteFab.py) until a later setup moves it.
 
 #define AppName "UCASE RouteFab"
-#define AppVersion "1.17.1"
+#define AppVersion "1.18.5"
 #define Publisher "UCASE MB"
 #define AppUrl "https://laser.ucase.eu"
 #define SwDll "RouteFab.SolidWorks.dll"
-#define SwAsmVersion "1.12.1.0"   ; MUST match solidworks/addin/src/AssemblyInfo.cs (AssemblyVersion)
+#define SwAsmVersion "1.13.5.0"   ; MUST match solidworks/addin/src/AssemblyInfo.cs (AssemblyVersion)
 #define SwGuid "{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"
 
 [Setup]

@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Tests of the Fusion add-in: sending an assembly and reading the vault, without Fusion.
+"""Tests of the Fusion add-in: sending an assembly, without Fusion.
 
-The Fusion model is made of plain stand-in objects (a component, its occurrences, bodies); the vault is a real folder
-in a temporary place, in the format the vault itself writes; the network and the windows are stand-ins (as in test_routefab_addin.py).
+The Fusion model is made of plain stand-in objects (a component, its occurrences, bodies, the files of Fusion's own
+storage); the network and the windows are stand-ins (as in test_routefab_addin.py). The vault is a real folder in a
+temporary place, in the format the vault itself writes: the sending must read nothing from it.
 Run (from the project folder):  python fusion/test_assembly_send.py
 """
 import base64
@@ -14,8 +15,11 @@ import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_routefab_addin import LC, ODOO, World, load_addin   # noqa: E402
+from test_routefab_addin import LC, ODOO, Cmd, World, load_addin   # noqa: E402
 from test_routefab_addin import Comp as PartComp               # noqa: E402  (one sheet metal part)
+from test_routefab_addin import Solid as PlainPart             # noqa: E402  (one plain solid part)
+
+FUSION_DXF = "0\nSECTION\n0\nENDSEC\n0\nEOF\n"                 # what the stand-in of Fusion's flat pattern export writes
 
 
 class Coll(list):
@@ -60,8 +64,66 @@ def model():
     return types.SimpleNamespace(rootComponent=root), dict(plate=plate, nut=nut, sub=sub, native=native, block=block, root=root)
 
 
+PLANE = 0                                                      # the stand-in of adsk.core.SurfaceTypes.PlaneSurfaceType
+RULES = ("Steel (in)", "Steel (mm)", "Aluminum (mm)", "Stainless Steel (mm)")
+
+
+class SheetBody(object):
+    """A plain solid as Fusion shows it - a rectangular piece of that size: its flat faces and the one call of Fusion
+    the add-in needs, the conversion to sheet metal.
+    converts: True - Fusion converts it; False - Fusion takes the command and nothing changes; "raises" - Fusion refuses."""
+    def __init__(self, size_mm=(100.0, 50.0, 2.0), material="Steel", converts=True, solid=True):
+        a, b, t = (v / 10.0 for v in size_mm)
+        self.isSheetMetal, self.isSolid = False, solid
+        self.material = types.SimpleNamespace(name=material) if material else None
+        flat = lambda area: types.SimpleNamespace(geometry=types.SimpleNamespace(surfaceType=PLANE), area=area)       # noqa: E731
+        self.faces = Coll([flat(a * t), flat(a * b), flat(a * b), flat(b * t)])
+        self.converts = converts
+        self.converted_with = None
+        self.converted_face = None
+
+    def convertToSheetMetal(self, face, rule):
+        if self.converts == "raises":
+            raise RuntimeError("The body is not of uniform thickness")
+        self.converted_with = rule.name
+        self.converted_face = face
+        self.isSheetMetal = bool(self.converts)
+        return bool(self.converts)
+
+
+def with_sheet_tools(m, design):
+    """Fusion's library of sheet metal rules and its name for a flat face."""
+    m.adsk.core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType=PLANE)
+    design.librarySheetMetalRules = Coll(types.SimpleNamespace(name=n) for n in RULES)
+    return design
+
+
+class DataFile(object):
+    """A file of Fusion's own storage: a design, or a drawing (f2d) made from one."""
+    def __init__(self, name, ext="f3d", drawings=()):
+        self.name, self.id, self.fileExtension = name, "urn:" + name, ext
+        self.parentReferences = Coll(DataFile(d, "f2d") for d in drawings)
+
+
+def saved(design, name, drawings=(), linked=()):
+    """The design is saved in Fusion's storage under that name and has those drawings.
+    linked = [(name of a design linked into it, the drawings of that one)]."""
+    refs = Coll(types.SimpleNamespace(dataFile=DataFile(n, drawings=d)) for n, d in linked)
+    document = types.SimpleNamespace(isSaved=True, dataFile=DataFile(name, drawings=drawings), allDocumentReferences=refs,
+                                     isActive=True, activated=0)
+
+    def activate():
+        document.activated += 1
+        document.isActive = True
+        return True
+    document.activate = activate
+    design.parentDocument = document
+    return design
+
+
 def make_vault(folder):
-    """The vault on disk: 100 (2 x 110, 8 x 900), 110 (3 x 101, 2 x 900), 101 with all its files, 900 is bought."""
+    """The vault on disk: 100 (2 x 110, 8 x 900), 110 (3 x 101, 2 x 900), 101 with all its files, 900 is bought.
+    What it says about 101-PLATE differs from the model in Fusion on purpose (DC01, 2 mm, threads, files of another CAD)."""
     os.makedirs(os.path.join(folder, "items"))
     index = {"format": "cad-vault", "version": 1, "name": "T", "updatedAt": "", "items": {}}
 
@@ -90,6 +152,12 @@ def make_vault(folder):
     with open(os.path.join(folder, "vault.json"), "w", encoding="utf-8") as f:
         json.dump(index, f)
     return folder
+
+
+def ro_vault(folder):
+    """The vault the way the vault window hands it to the helpers it shares with the sending (as _ro does)."""
+    with open(os.path.join(folder, "vault.json"), "r", encoding="utf-8") as f:
+        return {"dir": folder, "items": json.load(f)["items"]}
 
 
 class AsmWorld(World):
@@ -127,7 +195,8 @@ class AsmWorld(World):
         m.sheet_thickness_mm = lambda comp, fp: 1.5
 
 
-class VaultReading(unittest.TestCase):
+class VaultNames(unittest.TestCase):
+    """What the vault window still shares with the sending: one key for one part, and finding a part by its name."""
     def setUp(self):
         self.m = load_addin()
         self.dir = make_vault(os.path.join(tempfile.mkdtemp(prefix="lc-vault-"), "v"))
@@ -143,32 +212,22 @@ class VaultReading(unittest.TestCase):
         self.assertEqual(k("900-DIN934  M4.step"), "900-din934 m4")
         self.assertEqual(k("09000-DIN2093-4.2x8x0.2"), "09000-din2093-4.2x8x0.2")
 
-    def test_no_vault_is_not_an_error(self):
-        self.assertIsNone(self.m.vault_open(""))
-        self.assertIsNone(self.m.vault_open(os.path.join(self.dir, "nothing-here")))
-        bad = tempfile.mkdtemp(prefix="lc-bad-")
-        with open(os.path.join(bad, "vault.json"), "w") as f:
-            f.write("{not json")
-        self.assertIsNone(self.m.vault_open(bad))
-
     def test_item_is_found_under_fusion_spellings(self):
-        v = self.m.vault_open(self.dir)
+        v = ro_vault(self.dir)
         self.assertEqual(self.m.vault_item(v, "101-PLATE v4")["name"], "101-PLATE")
         self.assertEqual(self.m.vault_item(v, "101-plate:1")["item"]["sheet"]["thicknessMm"], 2)
         self.assertIsNone(self.m.vault_item(v, "555-UNKNOWN"))
+        self.assertIsNone(self.m.vault_item(None, "101-PLATE"))
 
     def test_library_part_from_step_is_found_by_the_end_of_its_name(self):
         # SolidWorks writes a Toolbox part into STEP as "<library file>_<size>": the vault knows it by the size
-        v = self.m.vault_open(self.dir)
+        v = ro_vault(self.dir)
         self.assertEqual(self.m.vault_item(v, "hex nut_din_900-DIN934 M4")["name"], "900-DIN934 M4")
         self.assertIsNone(self.m.vault_item(v, "hex nut_din_900-DIN934 M5"))
 
-    def test_file_path_or_empty(self):
-        v = self.m.vault_open(self.dir)
-        rec = self.m.vault_item(v, "101-PLATE")
-        self.assertTrue(self.m.vault_file(v, rec, "dxf").endswith(os.path.join("101-PLATE", "r001", "101-PLATE.dxf")))
-        self.assertTrue(os.path.isfile(self.m.vault_file(v, rec, "pdf")))
-        self.assertEqual(self.m.vault_file(v, self.m.vault_item(v, "900-DIN934 M4"), "step"), "")
+    def test_the_sending_has_no_reader_of_the_files_of_the_vault(self):
+        for gone in ("vault_file", "vault_open", "asm_vault_diff"):
+            self.assertFalse(hasattr(self.m, gone), gone)
 
 
 class Tree(unittest.TestCase):
@@ -207,14 +266,16 @@ class Tree(unittest.TestCase):
         # and a plain assembly is its own root
         self.assertIs(self.m.asm_root(inner), inner)
 
-    def test_unnamed_document_around_a_product_of_the_vault_is_skipped_too(self):
-        # an unsaved import: the document is "Untitled", the one component inside is the product the vault knows
+    def test_document_without_a_name_of_its_own_around_the_product_is_skipped_too(self):
+        # an unsaved import: the document is "Untitled" (or carries a date stamp), the one component inside is the product
         design, c = model()
         c["root"].name = "100-FRAME-SUR"
-        vault = self.m.vault_open(make_vault(os.path.join(tempfile.mkdtemp(prefix="lc-vault-"), "v")))
-        doc_root = Comp("Untitled", children=[c["root"]], cid="doc")
-        self.assertIs(self.m.asm_root(doc_root, vault), c["root"])
-        self.assertIs(self.m.asm_root(doc_root, None), doc_root)
+        for unnamed in ("Untitled", "(Unsaved)", "2026-11-12 10.33.01"):
+            self.assertIs(self.m.asm_root(Comp(unnamed, children=[c["root"]], cid="doc")), c["root"], unnamed)
+        # the vault window also asks the vault: an inner one it knows inside a document it does not
+        vault = ro_vault(make_vault(os.path.join(tempfile.mkdtemp(prefix="lc-vault-"), "v")))
+        self.assertIs(self.m.asm_root(Comp("COPY OF THE FRAME", children=[c["root"]], cid="doc4"), vault), c["root"])
+        self.assertIsNot(self.m.asm_root(Comp("COPY OF THE FRAME", children=[c["root"]], cid="doc5")), c["root"])
         # a document the vault knows by its own name stays the product
         known = Comp("110-SUB-DAZ", children=[c["root"]], cid="doc3")
         self.assertIs(self.m.asm_root(known, vault), known)
@@ -255,11 +316,12 @@ class Document(unittest.TestCase):
     def setUp(self):
         self.m = load_addin()
         self.m.sheet_thickness_mm = lambda comp, fp: 1.5
-        self.vault = self.m.vault_open(make_vault(os.path.join(tempfile.mkdtemp(prefix="lc-vault-"), "v")))
+        self.m.body_material_name = lambda body: body.material.name if body is not None and body.material else ""
+        self.vault = ro_vault(make_vault(os.path.join(tempfile.mkdtemp(prefix="lc-vault-"), "v")))
         design, self.c = model()
         self.nodes, self.root = self.m.asm_tree(design.rootComponent)
 
-    def doc(self, vault="yes"):
+    def doc(self, vault="no"):
         return self.m.asm_doc(self.nodes, self.root, self.vault if vault == "yes" else None)
 
     def test_common_format_with_the_fusion_tree(self):
@@ -268,23 +330,13 @@ class Document(unittest.TestCase):
         self.assertEqual(doc["source"]["cad"], "fusion")
         self.assertEqual(doc["source"]["file"], "100-FRAME-SUR")
         by = {i["id"]: i for i in doc["items"]}
-        self.assertEqual(sorted(by), ["100-frame-sur", "101-plate", "110-sub-daz", "120-native", "130-block", "900-din934 m4"])
-        self.assertEqual(by["100-frame-sur"]["children"], [{"item": "110-sub-daz", "qty": 2}, {"item": "900-din934 m4", "qty": 8},
+        nut = "hex nut_din_900-din934 m4"
+        self.assertEqual(sorted(by), ["100-frame-sur", "101-plate", "110-sub-daz", "120-native", "130-block", nut])
+        self.assertEqual(by["100-frame-sur"]["children"], [{"item": "110-sub-daz", "qty": 2}, {"item": nut, "qty": 8},
                                                            {"item": "120-native", "qty": 1}, {"item": "130-block", "qty": 1}])
-        self.assertEqual(by["110-sub-daz"]["children"], [{"item": "101-plate", "qty": 3}, {"item": "900-din934 m4", "qty": 1}])
+        self.assertEqual(by["110-sub-daz"]["children"], [{"item": "101-plate", "qty": 3}, {"item": nut, "qty": 1}])
 
-    def test_part_data_comes_from_the_vault_when_the_part_is_there(self):
-        by = {i["id"]: i for i in self.doc()[0]["items"]}
-        plate = by["101-plate"]
-        self.assertEqual((plate["kind"], plate["number"], plate["material"], plate["name"]), ("sheet", "101", "DC01", "101-PLATE"))
-        self.assertEqual(plate["sheet"], {"thicknessMm": 2, "bends": 1})
-        self.assertEqual(plate["threads"], [{"size": "M4", "count": 2}])
-        self.assertEqual(plate["files"], {"step": "101-PLATE.step", "dxf": "101-PLATE.dxf", "pdf": "101-PLATE.pdf"})
-        nut = by["900-din934 m4"]
-        self.assertEqual((nut["kind"], nut["name"], nut["number"]), ("purchased", "900-DIN934 M4", "900"))
-        self.assertEqual((by["100-frame-sur"]["kind"], by["100-frame-sur"]["number"]), ("assembly", "100"))
-
-    def test_part_outside_the_vault_is_described_by_fusion(self):
+    def test_every_part_is_described_by_fusion(self):
         by = {i["id"]: i for i in self.doc()[0]["items"]}
         native = by["120-native"]
         self.assertEqual((native["kind"], native["material"], native["number"]), ("sheet", "Aluminum 5052", "120"))
@@ -293,28 +345,459 @@ class Document(unittest.TestCase):
         self.assertEqual(native["areaM2"], 0.025)
         block = by["130-block"]
         self.assertEqual((block["kind"], block["material"], block["massKg"]), ("other", "Steel", 1.5))
-
-    def test_without_a_vault_everything_is_from_fusion(self):
-        by = {i["id"]: i for i in self.doc(vault="no")[0]["items"]}
-        self.assertEqual(by["101-plate"]["kind"], "other")
-        self.assertEqual(by["101-plate"]["material"], "Steel")
+        self.assertEqual((by["101-plate"]["kind"], by["101-plate"]["material"]), ("other", "Steel"))    # a plain solid here
         self.assertEqual(by["hex nut_din_900-din934 m4"]["kind"], "other")
-        self.assertEqual(by["110-sub-daz"]["kind"], "assembly")
+        self.assertEqual((by["110-sub-daz"]["kind"], by["110-sub-daz"]["number"]), ("assembly", "110"))
+
+    def test_the_vault_gives_a_part_its_name_and_nothing_of_its_data(self):
+        # the vault window (check in) passes the vault: a part it holds is known under the name the vault has for it,
+        # and still described by what Fusion shows - never by what the vault says
+        by = {i["id"]: i for i in self.doc(vault="yes")[0]["items"]}
+        plate = by["101-plate"]
+        self.assertEqual((plate["name"], plate["kind"], plate["material"], plate["number"]), ("101-PLATE", "other", "Steel", "101"))
+        for from_the_vault in ("sheet", "threads", "files"):
+            self.assertNotIn(from_the_vault, plate)
+        nut = by["900-din934 m4"]
+        self.assertEqual((nut["name"], nut["kind"]), ("900-DIN934 M4", "other"))
+        self.assertEqual(by["100-frame-sur"]["kind"], "assembly")
+
+    def test_a_part_of_fusions_fastener_library_is_bought(self):
+        self.c["nut"].isLibraryItem = True
+        nut = {i["id"]: i for i in self.doc()[0]["items"]}["hex nut_din_900-din934 m4"]
+        self.assertEqual(nut["kind"], "purchased")
+        self.assertNotIn("material", nut)
 
     def test_total_quantities_for_one_product(self):
         doc, _ = self.doc()
         q = self.m.asm_quantities(doc)
-        self.assertEqual((q["101-plate"], q["900-din934 m4"], q["110-sub-daz"], q["100-frame-sur"]), (6, 10, 2, 1))
+        self.assertEqual((q["101-plate"], q["hex nut_din_900-din934 m4"], q["110-sub-daz"], q["100-frame-sur"]), (6, 10, 2, 1))
 
-    def test_difference_from_the_vault_is_told(self):
-        doc, info = self.doc()
-        lines = self.m.asm_vault_diff(doc, info)
-        text = "\n".join(lines)
-        self.assertEqual(len(lines), 2)
-        self.assertIn("110-SUB-DAZ", text)
-        self.assertIn("900-DIN934 M4: 1 here, 2 in the vault", text)
-        self.assertIn("120-NATIVE: 1 here, not in the vault", text)
-        self.assertNotIn("101-PLATE", text)
+
+class PlainSolidThatIsSheet(unittest.TestCase):
+    """Whether a plain solid is a sheet part is RouteFab's word: the add-in sends it the STEP of the body and makes the
+    body Fusion sheet metal when RouteFab says so. The add-in holds no rule of its own."""
+    def setUp(self):
+        self.m = load_addin()
+        self.m.LOG_PATH = os.path.join(tempfile.mkdtemp(prefix="lc-log-"), "fusion-addin.log")
+        self.design = with_sheet_tools(self.m, types.SimpleNamespace())
+        self.tmp = tempfile.mkdtemp(prefix="lc-shape-")
+        self.exported = []
+        self.asked_routefab = []        # the names of the parts RouteFab was asked about
+        self.says = {}                  # RouteFab's word by part name; a part not named - "no"
+
+        def export_step(design, comp, path):
+            self.exported.append(comp.name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("ISO-10303-21; " + comp.name)
+            return True
+        self.m.export_step = export_step
+
+        def ask_shape(s, path, name):
+            self.asked_routefab.append(name)
+            return self.says.get(name, ("no", 0.0))
+        self.ask_shape, self.m.ask_shape = self.m.ask_shape, ask_shape
+
+    def comp(self, body, name="101-PLATE"):
+        c = Comp(name)
+        c.bRepBodies = Coll([body])
+        return c
+
+    def nodes(self, *comps):
+        return dict(("id:" + c.name + "|" + c.name, {"comp": c, "name": c.name, "children": []}) for c in comps)
+
+    def convert(self, *comps):
+        return self.m.convert_plain_sheets({}, self.design, self.nodes(*comps), self.tmp, lambda pct, text: None)
+
+    # --- the question
+    def test_the_add_in_holds_no_rule_of_its_own(self):
+        for name in ("sheet_shape", "looks_like_sheet", "SHEET_MAX_MM"):
+            self.assertFalse(hasattr(self.m, name), name)
+
+    def test_routefab_is_asked_with_the_step_of_the_body(self):
+        m, calls = self.m, []
+        m.lc_post = lambda s, path, body: calls.append((path, body)) or (200, json.dumps({"shape": "sheet", "thickness": 2, "time_s": 0.3}))
+        path = os.path.join(self.tmp, "0.step")
+        with open(path, "wb") as f:
+            f.write(b"ISO-10303-21; the body")
+        self.assertEqual(self.ask_shape({}, path, "101-PLATE"), ("sheet", 2.0))
+        self.assertEqual([c[0] for c in calls], ["/shape"])
+        self.assertEqual(calls[0][1]["name"], "101-PLATE.step")
+        self.assertEqual(base64.b64decode(calls[0][1]["step_b64"]), b"ISO-10303-21; the body")
+
+    def test_what_routefab_can_answer(self):
+        path = os.path.join(self.tmp, "0.step")
+        with open(path, "wb") as f:
+            f.write(b"ISO-10303-21;")
+        for status, resp, want in ((200, json.dumps({"shape": "ask", "thickness": 4}), ("ask", 4.0)),
+                                   (200, json.dumps({"shape": "no", "thickness": 0}), ("no", 0.0)),
+                                   (422, json.dumps({"error": "not a STEP file"}), ("no", 0.0)),      # RouteFab cannot read this body
+                                   (413, "{}", ("no", 0.0)),                                        # too large to be asked about
+                                   (404, "{}", (None, "HTTP 404")),                                 # a RouteFab that does not know the question
+                                   (500, "x", (None, "HTTP 500")),
+                                   (0, "timeout", (None, "HTTP 0")),
+                                   (200, "not json", (None, "an answer that could not be read")),
+                                   (200, json.dumps({"shape": "maybe"}), (None, "an answer that could not be read")),
+                                   (None, "", (None, None))):                                       # no RouteFab session: the user was told
+            self.m.lc_post = lambda s, p, body, a=(status, resp): a
+            self.assertEqual(self.ask_shape({}, path, "X"), want, (status, resp))
+        self.assertEqual(self.ask_shape({}, os.path.join(self.tmp, "none.step"), "X"), (None, "the STEP file could not be read"))
+
+    def test_only_a_part_of_one_plain_solid_body_is_asked_about(self):
+        surface, already = SheetBody(solid=False), SheetBody()
+        already.isSheetMetal = True
+        two = Comp("TWO")
+        two.bRepBodies = Coll([SheetBody(), SheetBody()])
+        bought = self.comp(SheetBody(), "NUT")
+        bought.isLibraryItem = True
+        unreadable = Comp("OLD")
+        del unreadable.bRepBodies                               # a component Fusion tells nothing about
+        asm = Comp("ASM", children=[self.comp(SheetBody(), "INSIDE")])
+        nodes = self.nodes(self.comp(surface, "SURFACE"), self.comp(already, "ALREADY"), two, bought, unreadable)
+        nodes["asm"] = {"comp": asm, "name": "ASM", "children": [("x", 1)]}
+        got = self.m.convert_plain_sheets({}, self.design, nodes, self.tmp, lambda pct, text: None)
+        self.assertEqual(self.asked_routefab, [])
+        self.assertEqual(self.exported, [])
+        self.assertEqual((got["done"], got["failed"], got["unasked"], got["stop"], got["steps"]), ([], [], "", False, {}))
+        body = SheetBody()
+        self.assertIs(self.m.plain_solid(self.comp(body)), body)
+
+    # --- the answers
+    def test_what_routefab_takes_for_sheet_becomes_fusion_sheet_metal(self):
+        body = SheetBody()
+        self.says["101-PLATE"] = ("sheet", 2.0)
+        got = self.convert(self.comp(body))
+        self.assertEqual(got["done"], ["101-PLATE (2 mm)"])
+        self.assertTrue(body.isSheetMetal)
+        self.assertEqual(body.converted_with, "Steel (mm)")
+        self.assertEqual(body.converted_face.area, 50.0, "the largest flat face is the base")
+        self.assertEqual(self.asked_routefab, ["101-PLATE"])
+
+    def test_what_routefab_says_is_not_sheet_is_left_alone(self):
+        body = SheetBody()
+        got = self.convert(self.comp(body))
+        self.assertEqual((got["done"], got["failed"]), ([], []))
+        self.assertFalse(body.isSheetMetal)
+        self.assertIsNone(body.converted_with)
+
+    def test_the_step_made_for_the_question_is_kept_for_the_sending(self):
+        comp = self.comp(SheetBody())
+        got = self.convert(comp)
+        self.assertEqual(list(got["steps"]), [self.m._comp_uid(comp)])
+        with open(list(got["steps"].values())[0], "r", encoding="utf-8") as f:
+            self.assertEqual(f.read(), "ISO-10303-21; 101-PLATE")
+
+    def test_what_routefab_cannot_tell_is_decided_by_the_person_once(self):
+        class Attrs(dict):
+            def itemByName(self, group, name):
+                return types.SimpleNamespace(value=self[(group, name)]) if (group, name) in self else None
+
+            def add(self, group, name, value):
+                self[(group, name)] = value
+        m, asked, answer = self.m, [], [False]
+        m.ask_yes_no = lambda text, title="RouteFab": asked.append(text) or answer[0]
+        self.says["140-TOOTHS"] = self.says["141-RACK"] = ("ask", 10.0)
+        body = SheetBody(size_mm=(100.0, 12.0, 10.0))
+        comp = self.comp(body, "140-TOOTHS")
+        comp.attributes = Attrs()
+        got = self.convert(comp)
+        self.assertEqual((got["done"], got["failed"]), ([], []))
+        self.assertFalse(body.isSheetMetal)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("140-TOOTHS", asked[0])
+        self.assertIn("10 mm", asked[0])
+        self.assertEqual(list(comp.attributes.values()), ["no"])
+        self.convert(comp)
+        self.assertEqual(len(asked), 1, "not asked again: the design remembers")
+        self.assertEqual(self.asked_routefab, ["140-TOOTHS"], "and RouteFab is not asked again about a part the person said no to")
+        # another part, the person says yes
+        answer[0] = True
+        other = SheetBody(size_mm=(100.0, 12.0, 10.0))
+        yes = self.comp(other, "141-RACK")
+        yes.attributes = Attrs()
+        self.assertEqual(self.convert(yes)["done"], ["141-RACK (10 mm)"])
+        self.assertTrue(other.isSheetMetal)
+        self.assertEqual(list(yes.attributes.values()), ["yes"])
+
+    def test_the_rule_of_fusions_library_goes_by_the_material(self):
+        for material, rule in (("Aluminum 5052", "Aluminum (mm)"), ("Stainless Steel AISI 304", "Stainless Steel (mm)"),
+                               ("Steel", "Steel (mm)"), ("", "Steel (mm)"), ("Brass", "Steel (mm)")):
+            body = SheetBody(material=material)
+            self.assertEqual(self.m.make_sheet_metal(self.design, self.comp(body), body), ("done", ""))
+            self.assertEqual(body.converted_with, rule, material)
+
+    def test_what_fusion_refuses_to_convert_is_told_with_the_reason(self):
+        for converts, why in (("raises", "uniform thickness"), (False, "still not sheet metal")):
+            body = SheetBody(converts=converts)
+            state, said = self.m.make_sheet_metal(self.design, self.comp(body), body)
+            self.assertEqual(state, "failed")
+            self.assertIn(why, said)
+        self.says["101-PLATE"] = ("sheet", 2.0)
+        got = self.convert(self.comp(SheetBody(converts="raises")))
+        self.assertEqual((got["done"], got["failed"]), ([], ["101-PLATE: The body is not of uniform thickness"]))
+
+    def test_a_fusion_without_the_conversion_or_without_rules_says_so(self):
+        class OldFusionBody(SheetBody):
+            convertToSheetMetal = property(lambda self: (_ for _ in ()).throw(AttributeError("no such method")))
+        body = OldFusionBody()
+        state, said = self.m.make_sheet_metal(self.design, self.comp(body), body)
+        self.assertEqual(state, "failed")
+        self.assertIn("update Fusion", said)
+        self.design.librarySheetMetalRules = Coll()
+        body = SheetBody()
+        state, said = self.m.make_sheet_metal(self.design, self.comp(body), body)
+        self.assertEqual(state, "failed")
+        self.assertIn("no sheet metal rules", said)
+
+    def test_a_routefab_that_gives_no_answer_is_asked_once_and_nothing_is_converted(self):
+        a, b = SheetBody(), SheetBody()
+        self.m.ask_shape = lambda s, path, name: self.asked_routefab.append(name) or (None, "HTTP 404")
+        got = self.convert(self.comp(a, "A"), self.comp(b, "B"))
+        self.assertEqual(self.asked_routefab, ["A"], "the second part is not asked about")
+        self.assertEqual((got["done"], got["failed"], got["unasked"], got["stop"]), ([], [], "HTTP 404", False))
+        self.assertFalse(a.isSheetMetal or b.isSheetMetal)
+
+    def test_without_a_routefab_session_the_sending_stops(self):
+        self.m.ask_shape = lambda s, path, name: (None, None)
+        got = self.convert(self.comp(SheetBody()))
+        self.assertTrue(got["stop"])
+
+    # --- the whole sending
+    def sent(self, body, says=None, shape_status=200):
+        design, c = model()
+        c["plate"].bRepBodies = Coll([body])
+        w = AsmWorld(dict(LC), design=design)
+        with_sheet_tools(w.m, design)
+        if says:
+            w.shapes["101-PLATE.step"] = says
+        w.shape_status = shape_status
+        return w.click_send()
+
+    def test_it_is_sent_as_a_sheet_part_with_the_flat_pattern_of_fusion(self):
+        w = self.sent(SheetBody(), {"shape": "sheet", "thickness": 2})
+        self.assertEqual(w.texts("crash") + w.texts("err"), [])
+        asked = w.posts("/shape")
+        self.assertEqual(sorted(b["name"] for b in asked), ["101-PLATE.step", "130-BLOCK.step", "hex_nut_din_900-DIN934_M4.step"],
+                         "every part of one plain solid is asked about, once")
+        self.assertEqual(base64.b64decode([b for b in asked if b["name"] == "101-PLATE.step"][0]["step_b64"]), b"ISO-10303-21; 101-PLATE")
+        job = w.posts("/job")[0]
+        parts = {p["id"]: p for p in job["parts"]}
+        self.assertEqual(sorted(parts), ["101-PLATE", "120-NATIVE"])
+        self.assertEqual(parts["101-PLATE"]["dxf"], FUSION_DXF)
+        self.assertEqual(parts["101-PLATE"]["quantity"], 6)
+        plate = [i for i in job["assembly"]["items"] if i["id"] == "101-plate"][0]
+        self.assertEqual(plate["kind"], "sheet")
+        self.assertIn("Converted to sheet metal in Fusion: 101-PLATE (2 mm)", w.texts("msg")[-1])
+        self.assertEqual(w.exported.count("101-PLATE"), 1, "the STEP made for the question is the one that is sent")
+        self.assertIn("101-PLATE.step", [b["name"] for b in w.posts("/step")])
+        with open(w.log_path, "r", encoding="utf-8") as f:
+            log = f.read()
+        self.assertIn("\"101-PLATE\": RouteFab says sheet, 2 mm", log)
+        self.assertIn("\"101-PLATE\": converted to sheet metal", log)
+
+    def test_what_routefab_does_not_take_for_sheet_goes_as_it_is(self):
+        body = SheetBody()
+        w = self.sent(body)
+        self.assertEqual(w.texts("crash") + w.texts("err"), [])
+        self.assertFalse(body.isSheetMetal)
+        job = w.posts("/job")[0]
+        self.assertEqual([p["id"] for p in job["parts"]], ["120-NATIVE"])
+        self.assertEqual([i for i in job["assembly"]["items"] if i["id"] == "101-plate"][0]["kind"], "other")
+        self.assertNotIn("sheet metal", w.texts("msg")[-1])
+
+    def test_what_fusion_could_not_convert_goes_with_its_step_and_the_user_is_told(self):
+        w = self.sent(SheetBody(converts="raises"), {"shape": "sheet", "thickness": 2})
+        self.assertEqual(w.texts("crash") + w.texts("err"), [])
+        job = w.posts("/job")[0]
+        self.assertEqual([p["id"] for p in job["parts"]], ["120-NATIVE"])
+        self.assertEqual([i for i in job["assembly"]["items"] if i["id"] == "101-plate"][0]["kind"], "other")
+        self.assertIn("101-PLATE.step", [b["name"] for b in w.posts("/step")])
+        text = w.texts("msg")[-1]
+        self.assertIn("A sheet part by RouteFab, but Fusion could not convert it: 101-PLATE: The body is not of uniform thickness", text)
+        self.assertNotIn("Converted to sheet metal", text)
+
+    def test_a_routefab_that_does_not_know_the_question_still_gets_the_job(self):
+        body = SheetBody()
+        w = self.sent(body, {"shape": "sheet", "thickness": 2}, shape_status=404)
+        self.assertEqual(w.texts("crash") + w.texts("err"), [])
+        self.assertEqual(len(w.posts("/shape")), 1, "asked once, not for every part")
+        self.assertFalse(body.isSheetMetal)
+        self.assertEqual(len(w.posts("/job")), 1)
+        self.assertIn("RouteFab did not say which plain solids are sheet parts (HTTP 404)", w.texts("msg")[-1])
+
+    def test_a_model_without_such_parts_is_not_spoken_of(self):
+        text = AsmWorld(dict(LC)).click_send().texts("msg")[-1]
+        self.assertNotIn("sheet metal", text)
+        self.assertNotIn("sheet parts", text)
+
+    def test_a_part_sent_alone_is_converted_too(self):
+        comp = PlainPart("101-PLATE v4", "101-PLATE v4")
+        comp.bRepBodies = Coll([SheetBody()])
+        w = World(LC, comp)
+        w.shapes["101-PLATE.step"] = {"shape": "sheet", "thickness": 2}
+        w.m.find_sheet_metal = lambda design, allow_solid=False: (comp, None)
+        w.m.get_design = lambda: with_sheet_tools(w.m, types.SimpleNamespace())
+        w.click_send()
+        self.assertEqual(w.texts("crash") + w.texts("err"), [])
+        job = w.posts("/job")[0]
+        self.assertEqual([p["id"] for p in job["parts"]], ["101-PLATE"])
+        self.assertEqual(job["assembly"]["items"][0]["kind"], "sheet")
+        self.assertIn("Converted to sheet metal in Fusion: 101-PLATE (2 mm)", w.texts("msg")[0])
+
+
+class Drawings(unittest.TestCase):
+    """The drawing PDF is made by Fusion from its own drawing: found in Fusion's storage, opened, exported, closed."""
+    def setUp(self):
+        self.m = load_addin()
+
+    def test_drawings_of_the_design_and_of_the_designs_linked_into_it(self):
+        design = saved(model()[0], "100-FRAME-SUR", ["100-FRAME-SUR Drawing"], linked=[("120-NATIVE", ["Sheet for the laser"]), ("130-BLOCK", [])])
+        # a linked design is used by the assembly itself too: that one is a design, not a drawing
+        design.parentDocument.allDocumentReferences[0].dataFile.parentReferences.append(DataFile("100-FRAME-SUR"))
+        got = self.m.fusion_drawings(design)
+        self.assertEqual([(d["name"], d["of"]) for d in got], [("100-FRAME-SUR Drawing", "100-FRAME-SUR"), ("Sheet for the laser", "120-NATIVE")])
+        self.assertEqual(got[0]["file"].fileExtension, "f2d")
+
+    def test_one_drawing_that_shows_two_designs_is_listed_once(self):
+        design = saved(model()[0], "100-FRAME-SUR", linked=[("101-PLATE", ["Both plates"]), ("102-PLATE", ["Both plates"])])
+        self.assertEqual([d["name"] for d in self.m.fusion_drawings(design)], ["Both plates"])
+
+    def test_a_design_that_was_never_saved_has_none_and_nothing_fails(self):
+        class Unsaved(object):
+            isSaved = False
+            allDocumentReferences = Coll()
+
+            @property
+            def dataFile(self):
+                raise RuntimeError("not saved yet")
+        self.assertEqual(self.m.fusion_drawings(types.SimpleNamespace(parentDocument=Unsaved())), [])
+        self.assertEqual(self.m.fusion_drawings(object()), [])
+
+    def match(self, drawings, names):
+        got, loose = self.m.match_drawings([{"name": n, "of": of, "file": n} for n, of in drawings], names)
+        return dict((k, v["name"]) for k, v in got.items()), loose
+
+    def test_a_drawing_named_after_a_part_is_the_drawing_of_that_part(self):
+        got, loose = self.match([("101-PLATE Drawing", "100-FRAME-SUR"), ("130-block drawing 2", "100-FRAME-SUR"), ("100-FRAME-SUR", "100-FRAME-SUR")],
+                                ["100-FRAME-SUR", "101-PLATE", "130-BLOCK"])
+        self.assertEqual(got, {"101-PLATE": "101-PLATE Drawing", "130-BLOCK": "130-block drawing 2", "100-FRAME-SUR": "100-FRAME-SUR"})
+        self.assertEqual(loose, [])
+
+    def test_the_one_other_drawing_of_a_design_is_the_drawing_of_that_design(self):
+        got, loose = self.match([("Sheet for the laser", "120-NATIVE"), ("101-PLATE Drawing", "100-FRAME-SUR"), ("General arrangement", "100-FRAME-SUR")],
+                                ["100-FRAME-SUR", "101-PLATE", "120-NATIVE"])
+        self.assertEqual(got, {"120-NATIVE": "Sheet for the laser", "101-PLATE": "101-PLATE Drawing", "100-FRAME-SUR": "General arrangement"})
+        self.assertEqual(loose, [])
+
+    def test_two_drawings_of_one_design_that_name_no_part_are_nobodys(self):
+        got, loose = self.match([("Overview", "100-FRAME-SUR"), ("Details", "100-FRAME-SUR")], ["100-FRAME-SUR", "101-PLATE"])
+        self.assertEqual((got, loose), ({}, ["Overview", "Details"]))
+
+    def test_a_part_sent_alone_takes_the_only_drawing_whatever_its_name(self):
+        self.assertEqual(self.match([("Laser sheet", "DOC")], ["Bracket"]), ({"Bracket": "Laser sheet"}, []))
+        self.assertEqual(self.match([("A", "DOC"), ("B", "DOC")], ["Bracket"]), ({}, ["A", "B"]))
+
+    def fusion(self, open_files=(), is_drawing=True):
+        """Stand-ins of the documents of Fusion and of its drawing export; returns the list of what was done."""
+        m, did = self.m, []
+
+        class Doc(object):
+            def __init__(self, data_file):
+                self.dataFile = data_file
+
+                def execute(opts):
+                    did.append(("pdf", data_file.name, opts.openPDF))
+                    with open(opts.path, "wb") as f:
+                        f.write(b"%PDF-1.7")
+                    return True
+                create = lambda path: types.SimpleNamespace(path=path, openPDF=True)          # noqa: E731
+                self.drawing = types.SimpleNamespace(exportManager=types.SimpleNamespace(createPDFExportOptions=create, execute=execute))
+
+            def close(self, save):
+                did.append(("close", self.dataFile.name, save))
+                return True
+        docs = Coll(Doc(f) for f in open_files)
+
+        def open_document(data_file, visible=True):
+            did.append(("open", data_file.name))
+            return Doc(data_file)
+        docs.open = open_document
+        m._app = types.SimpleNamespace(documents=docs)
+        m.adsk.drawing = types.SimpleNamespace(DrawingDocument=types.SimpleNamespace(cast=lambda d: d if is_drawing else None))
+        return did
+
+    def test_the_drawing_is_opened_exported_and_closed_without_saving(self):
+        did = self.fusion()
+        path = os.path.join(tempfile.mkdtemp(prefix="lc-pdf-"), "x.pdf")
+        self.assertTrue(self.m.export_drawing_pdf(DataFile("101-PLATE Drawing", "f2d"), path))
+        self.assertEqual(did, [("open", "101-PLATE Drawing"), ("pdf", "101-PLATE Drawing", False), ("close", "101-PLATE Drawing", False)])
+        with open(path, "rb") as f:
+            self.assertEqual(f.read()[:4], b"%PDF")
+
+    def test_a_drawing_the_person_has_open_is_used_and_stays_open(self):
+        drawing = DataFile("101-PLATE Drawing", "f2d")
+        did = self.fusion(open_files=[DataFile("100-FRAME-SUR"), drawing])
+        path = os.path.join(tempfile.mkdtemp(prefix="lc-pdf-"), "x.pdf")
+        self.assertTrue(self.m.export_drawing_pdf(drawing, path))
+        self.assertEqual(did, [("pdf", "101-PLATE Drawing", False)])
+
+    def test_what_is_not_a_drawing_gives_no_pdf_and_is_closed_again(self):
+        did = self.fusion(is_drawing=False)
+        path = os.path.join(tempfile.mkdtemp(prefix="lc-pdf-"), "x.pdf")
+        self.assertFalse(self.m.export_drawing_pdf(DataFile("Odd", "f2d"), path))
+        self.assertEqual(did, [("open", "Odd"), ("close", "Odd", False)])
+        self.assertFalse(os.path.exists(path))
+
+    def test_a_fusion_without_the_drawing_interface_opens_nothing(self):
+        did = self.fusion()
+        del self.m.adsk.drawing
+        self.assertFalse(self.m.export_drawing_pdf(DataFile("X Drawing", "f2d"), os.path.join(tempfile.mkdtemp(prefix="lc-pdf-"), "x.pdf")))
+        self.assertEqual(did, [])
+
+
+class AfterTheCommand(unittest.TestCase):
+    """Fusion cannot open or close a document while a command runs: the sending runs right after it."""
+
+    def test_the_work_waits_until_fusion_is_idle(self):
+        w = World(LC)
+        ran = []
+        w.m.run_after_command(lambda: ran.append(w.m._outside_command))
+        self.assertEqual(ran, [])
+        w.idle()
+        self.assertEqual(ran, [True])
+        self.assertFalse(w.m._outside_command)
+
+    def test_without_the_custom_event_the_work_runs_at_once_inside_the_command(self):
+        m = load_addin()                    # never started: no custom event
+        ran = []
+        m.run_after_command(lambda: ran.append(m._outside_command))
+        self.assertEqual(ran, [False])
+
+    def test_an_event_fusion_does_not_take_does_not_lose_the_work(self):
+        w = World(LC)
+        w.m._app.fireCustomEvent = lambda event_id, info="": False
+        ran = []
+        w.m.run_after_command(lambda: ran.append(w.m._outside_command))
+        self.assertEqual(ran, [False])
+        w.idle()
+        self.assertEqual(ran, [False], "and it does not run a second time")
+
+    def test_a_failure_of_the_work_is_shown(self):
+        w = World(LC)
+        w.m.run_after_command(lambda: 1 / 0)
+        w.idle()
+        self.assertEqual(len(w.texts("crash")), 1)
+        self.assertIn("ZeroDivisionError", w.texts("crash")[0])
+        self.assertFalse(w.m._outside_command)
+
+    def test_the_send_button_does_its_work_after_the_command(self):
+        w = AsmWorld(dict(LC))
+        cmd = w.cmd = Cmd()
+        w.m.SendCreatedHandler().notify(types.SimpleNamespace(command=cmd))
+        for h in cmd.execute.handlers:
+            h.notify(types.SimpleNamespace(command=cmd))
+        self.assertEqual(w.posts("/job"), [], "nothing is sent while the command runs")
+        w.idle()
+        self.assertEqual(len(w.posts("/job")), 1)
 
 
 class Sending(unittest.TestCase):
@@ -326,6 +809,9 @@ class Sending(unittest.TestCase):
         s.update({"PDM_VAULT": self.vault_dir})
         s.update(extra or {})
         return AsmWorld(s, **kw).click_send()
+
+    def with_drawings(self, drawings=("100-FRAME-SUR Drawing",), linked=(("120-NATIVE", ["Sheet for the laser"]),)):
+        return saved(model()[0], "100-FRAME-SUR", drawings, linked)
 
     def test_one_click_sends_the_whole_assembly(self):
         w = self.world()
@@ -343,49 +829,139 @@ class Sending(unittest.TestCase):
         self.assertEqual(w.opened, [w.JOB_URL])
         self.assertEqual(w.odoo_calls, [])
 
-    def test_flat_patterns_vault_first_then_fusion(self):
-        job = self.world().posts("/job")[0]
+    def test_nothing_is_read_from_the_vault(self):
+        # the vault holds 101-PLATE with other data (DC01, 2 mm, threads), a flat pattern, a drawing and a STEP of another CAD
+        def sent(vault):
+            w = self.world({"PDM_VAULT": vault})
+            job = w.posts("/job")[0]
+            job["assembly"]["source"].pop("exportedAt")
+            return job, [(b["name"], b["b64"]) for b in w.posts("/step")], w.texts("msg")
+        with_vault, without = sent(self.vault_dir), sent("")
+        self.assertEqual(with_vault, without)
+        job, steps, texts = with_vault
+        by = {i["id"]: i for i in job["assembly"]["items"]}
+        self.assertEqual((by["101-plate"]["kind"], by["101-plate"]["material"]), ("other", "Steel"))
+        for from_the_vault in ("sheet", "threads", "files"):
+            self.assertNotIn(from_the_vault, by["101-plate"])
+        self.assertIn("hex nut_din_900-din934 m4", by)
+        self.assertNotIn("drawings", job)
+        self.assertEqual(len(steps), 6)
+        self.assertNotIn("vault", texts[-1].lower())
+
+    def test_flat_patterns_are_made_by_fusion_and_never_taken_from_the_vault(self):
+        # 101-PLATE is a plain solid in Fusion and the vault holds a flat pattern of it made by another CAD:
+        # that one is not sent. 120-NATIVE is Fusion sheet metal: Fusion unfolds it.
+        w = self.world()
+        job = w.posts("/job")[0]
         parts = {p["id"]: p for p in job["parts"]}
-        self.assertEqual(sorted(parts), ["101-PLATE", "120-NATIVE"])
-        plate = parts["101-PLATE"]
-        self.assertEqual((plate["quantity"], plate["thicknessMm"], plate["material"], plate["gas"]), (6, 2, "DC01", "O2"))
-        self.assertTrue(plate["dxf"].startswith("0\nSECTION"))
+        self.assertEqual(sorted(parts), ["120-NATIVE"])
         native = parts["120-NATIVE"]
         self.assertEqual((native["quantity"], native["thicknessMm"], native["material"]), (1, 1.5, "Aluminum 5052"))
-
-    def test_fusion_makes_a_flat_pattern_only_where_the_vault_has_none(self):
-        w = self.world()
+        self.assertEqual(native["dxf"], FUSION_DXF)
         self.assertEqual(w.flat_made, ["120-NATIVE"])
 
-    def test_drawings_from_the_vault(self):
-        job = self.world().posts("/job")[0]
-        names = sorted(d["name"] for d in job["drawings"])
-        self.assertEqual(names, ["100-FRAME-SUR.pdf", "101-PLATE.pdf"])
-        self.assertEqual(base64.b64decode(job["drawings"][0]["b64"])[:4], b"%PDF")
+    def test_a_sheet_metal_part_gets_its_flat_pattern_and_its_data_from_fusion(self):
+        design, c = model()
+        c["plate"].bRepBodies = Coll([Body(True, "Steel")])
+        w = self.world(design=design)
+        parts = {p["id"]: p for p in w.posts("/job")[0]["parts"]}
+        self.assertEqual(sorted(parts), ["101-PLATE", "120-NATIVE"])
+        plate = parts["101-PLATE"]
+        self.assertEqual(plate["dxf"], FUSION_DXF, "made by Fusion, not the file of the vault")
+        # thickness and material as Fusion has them (the vault says 2 mm, DC01)
+        self.assertEqual((plate["quantity"], plate["thicknessMm"], plate["material"], plate["gas"]), (6, 1.5, "Steel", "O2"))
+        self.assertEqual(w.flat_made, ["101-PLATE", "120-NATIVE"])
+        self.assertNotIn("No flat pattern", w.texts("msg")[-1])
 
-    def test_step_files_vault_first_then_exported_and_never_for_purchased(self):
+    def test_a_plain_solid_is_not_a_sheet_part_and_goes_with_its_step(self):
+        w = self.world()
+        plate = [i for i in w.posts("/job")[0]["assembly"]["items"] if i["id"] == "101-plate"][0]
+        self.assertEqual(plate["kind"], "other")
+        self.assertIn("101-PLATE.step", [b["name"] for b in w.posts("/step")])
+        self.assertNotIn("No flat pattern", w.texts("msg")[-1])
+
+    def test_drawings_are_made_by_fusion_from_its_own_drawings(self):
+        w = self.world(design=self.with_drawings())
+        job = w.posts("/job")[0]
+        self.assertEqual([d["name"] for d in job["drawings"]], ["100-FRAME-SUR.pdf", "120-NATIVE.pdf"])
+        self.assertEqual(base64.b64decode(job["drawings"][0]["b64"]), b"%PDF-100-FRAME-SUR Drawing")
+        self.assertEqual(w.drawn, ["100-FRAME-SUR Drawing", "Sheet for the laser"])
+
+    def test_the_design_is_in_front_again_after_the_drawings(self):
+        design = self.with_drawings()
+        w = AsmWorld(dict(LC), design=design)
+        export = w.m.export_drawing_pdf
+
+        def opening(data_file, path):
+            design.parentDocument.isActive = False        # Fusion shows the drawing it opens
+            return export(data_file, path)
+        w.m.export_drawing_pdf = opening
+        w.click_send()
+        self.assertTrue(design.parentDocument.isActive)
+        self.assertEqual(design.parentDocument.activated, 1)
+
+    def test_drawings_that_fit_no_part_are_named_with_the_way_out(self):
+        w = self.world(design=self.with_drawings(drawings=("Overview", "Details"), linked=()))
+        self.assertNotIn("drawings", w.posts("/job")[0])
+        self.assertEqual(w.drawn, [])
+        text = w.texts("msg")[-1]
+        self.assertIn("Overview, Details", text)
+        self.assertIn("Name a drawing after its part", text)
+
+    def test_a_drawing_fusion_cannot_export_does_not_stop_the_rest(self):
+        w = AsmWorld(dict(LC), design=self.with_drawings())
+        export = w.m.export_drawing_pdf
+
+        def picky(data_file, path):
+            if data_file.name.startswith("100"):
+                raise RuntimeError("the drawing is broken")
+            return export(data_file, path)
+        w.m.export_drawing_pdf = picky
+        w.click_send()
+        self.assertEqual(w.texts("crash"), [])
+        self.assertEqual([d["name"] for d in w.posts("/job")[0]["drawings"]], ["120-NATIVE.pdf"])
+        self.assertIn("100-FRAME-SUR (drawing not exported)", w.texts("msg")[-1])
+
+    def test_inside_a_command_no_drawing_is_opened_and_the_user_is_told(self):
+        w = AsmWorld(dict(LC), design=self.with_drawings())
+        w.m._later_event = None             # Fusion gave no custom event: the sending runs inside the command
+        w.click_send()
+        self.assertEqual(w.drawn, [])
+        self.assertEqual(w.opened, [w.JOB_URL])
+        self.assertNotIn("drawings", w.posts("/job")[0])
+        self.assertIn("100-FRAME-SUR (drawing not exported", w.texts("msg")[-1])
+
+    def test_step_of_every_item_is_exported_by_fusion(self):
         w = self.world()
         steps = {b["name"]: base64.b64decode(b["b64"]).decode() for (meth, url, b) in w.http_calls if url.endswith("/job/JOB123/step")}
-        self.assertEqual(sorted(steps), ["100-FRAME-SUR.step", "101-PLATE.step", "110-SUB-DAZ.step", "120-NATIVE.step", "130-BLOCK.step"])
-        self.assertEqual(steps["101-PLATE.step"], "STEP-101")
-        self.assertTrue(steps["130-BLOCK.step"].startswith("ISO-10303-21"))
-        self.assertEqual(sorted(w.exported), ["120-NATIVE", "130-BLOCK"])
+        self.assertEqual(sorted(steps), ["100-FRAME-SUR.step", "101-PLATE.step", "110-SUB-DAZ.step", "120-NATIVE.step", "130-BLOCK.step",
+                                         "hex nut_din_900-DIN934 M4.step"])
+        for text in steps.values():
+            self.assertTrue(text.startswith("ISO-10303-21"), "exported by Fusion, not the file of the vault")
+        self.assertEqual(sorted(w.exported), ["100-FRAME-SUR v2", "101-PLATE", "110-SUB-DAZ", "120-NATIVE", "130-BLOCK", "hex nut_din_900-DIN934 M4"])
+
+    def test_a_part_of_fusions_fastener_library_is_bought_and_gets_no_step(self):
+        design, c = model()
+        c["nut"].isLibraryItem = True
+        w = self.world(design=design)
+        nut = [i for i in w.posts("/job")[0]["assembly"]["items"] if i["id"].startswith("hex nut")][0]
+        self.assertEqual(nut["kind"], "purchased")
+        self.assertNotIn("hex nut_din_900-DIN934 M4", w.exported)
+        self.assertEqual(len(w.exported), 5)
 
     def test_step_export_can_be_switched_off(self):
         w = self.world({"EXPORT_STEP": False})
         names = sorted(b["name"] for (meth, url, b) in w.http_calls if url.endswith("/step"))
         self.assertEqual(names, [])
-        self.assertEqual(w.exported, [])
+        # the plain solids are still exported once each: RouteFab is asked whether they are sheet parts
+        self.assertEqual(sorted(w.exported), ["101-PLATE", "130-BLOCK", "hex nut_din_900-DIN934 M4"])
+        self.assertEqual(len(w.posts("/shape")), 3)
 
-    def test_summary_tells_what_went_and_what_differs(self):
-        w = self.world()
-        text = w.texts("msg")[-1]
-        self.assertIn("100-FRAME-SUR", text)
-        self.assertIn("2 flat patterns", text)
-        self.assertIn("2 drawings", text)
-        self.assertIn("5 STEP", text)
-        self.assertIn("4 of 6 items", text)
-        self.assertIn("900-DIN934 M4: 1 here, 2 in the vault", text)
+    def test_summary_tells_what_went(self):
+        text = self.world(design=self.with_drawings()).texts("msg")[-1]
+        for said in ("100-FRAME-SUR", "6 items", "1 flat patterns", "2 drawings", "6 STEP"):
+            self.assertIn(said, text)
+        self.assertNotIn("vault", text.lower())
 
     def test_wrapped_assembly_is_sent_as_the_same_product(self):
         design, c = model()
@@ -397,16 +973,17 @@ class Sending(unittest.TestCase):
         root = [i for i in job["assembly"]["items"] if i["id"] == job["assembly"]["root"]][0]
         self.assertEqual(len(root["children"]), 4)
         self.assertEqual(len(job["assembly"]["items"]), 6)
-        self.assertEqual(sorted(p["id"] for p in job["parts"]), ["101-PLATE", "120-NATIVE"])
+        self.assertEqual(sorted(p["id"] for p in job["parts"]), ["120-NATIVE"])
 
-    def test_log_tells_what_fusion_showed_and_what_the_vault_knew(self):
+    def test_log_tells_what_fusion_showed(self):
         w = self.world()
         with open(w.log_path, "r", encoding="utf-8") as f:
             text = f.read()
         self.assertIn("assembly send: document \"100-FRAME-SUR v2\", product \"100-FRAME-SUR\", 6 components", text)
-        self.assertIn("\"hex nut_din_900-DIN934 M4\" -> vault \"900-DIN934 M4\" (purchased)", text)
-        self.assertIn("\"130-BLOCK\" -> not in the vault (other)", text)
-        self.assertIn("job JOB123: 2 flat patterns, 2 drawings, 5 of 5 STEP", text)
+        self.assertIn("\"hex nut_din_900-DIN934 M4\" (other)", text)
+        self.assertIn("\"120-NATIVE\" (sheet)", text)
+        self.assertIn("job JOB123: 1 flat patterns, 0 drawings, 6 of 6 STEP", text)
+        self.assertNotIn("vault", text.lower())
         self.assertNotIn("secret-key", text)
         self.assertNotIn("odoo-key", text)
 
@@ -429,14 +1006,6 @@ class Sending(unittest.TestCase):
         self.assertEqual(job["odoo"], {"url": "https://x.odoo.com", "apiKey": "odoo-key"})
         s["SEND_ODOO_FROM_APP"] = False
         self.assertNotIn("odoo", self.world(s).posts("/job")[0])
-
-    def test_without_a_vault_setting_fusion_alone_is_enough(self):
-        w = self.world({"PDM_VAULT": ""})
-        job = w.posts("/job")[0]
-        self.assertEqual([p["id"] for p in job["parts"]], ["120-NATIVE"])
-        self.assertNotIn("drawings", job)
-        self.assertEqual(sorted(w.exported), ["100-FRAME-SUR v2", "101-PLATE", "110-SUB-DAZ", "120-NATIVE", "130-BLOCK", "hex nut_din_900-DIN934 M4"])
-        self.assertIn("No vault", w.texts("msg")[-1])
 
     def test_no_routefab_key_no_sending(self):
         w = AsmWorld({"PDM_VAULT": self.vault_dir}).click_send()
@@ -466,9 +1035,12 @@ class Sending(unittest.TestCase):
         w.click_send()
         self.assertEqual(w.texts("crash"), [])
         job = w.posts("/job")[0]
-        self.assertEqual([p["id"] for p in job["parts"]], ["101-PLATE"])
+        self.assertEqual(job["parts"], [])
         self.assertEqual(w.opened, [w.JOB_URL])
-        self.assertIn("120-NATIVE", w.texts("msg")[-1])
+        text = w.texts("msg")[-1]
+        self.assertIn("No flat pattern for 1 sheet part(s): 120-NATIVE", text)
+        self.assertIn("Fusion could not unfold", text)
+        self.assertIn("130-BLOCK (STEP export failed)", text)
 
 
 class SinglePartGoesTheSameRoad(unittest.TestCase):
@@ -484,20 +1056,42 @@ class SinglePartGoesTheSameRoad(unittest.TestCase):
         self.assertEqual(job["assembly"]["format"], "cad-assembly")
         self.assertEqual(len(job["assembly"]["items"]), 1)
         self.assertEqual(len(job["parts"]), 1)
-        self.assertEqual(w.exported, ["Bracket v3"], "STEP from Fusion when the vault does not know the part")
+        self.assertEqual(w.exported, ["Bracket v3"], "the STEP is exported by Fusion")
 
-    def test_a_part_of_the_vault_takes_its_data_and_files_from_there(self):
+    def test_a_part_the_vault_holds_is_still_read_from_fusion(self):
         w = World(dict(LC, PDM_VAULT=self.vault_dir), PartComp("101-PLATE v4", "101-PLATE v4")).click_send()
         self.assertEqual(w.texts("crash") + w.texts("err"), [])
         job = w.posts("/job")[0]
         item = job["assembly"]["items"][0]
-        self.assertEqual((item["name"], item["kind"], item["number"], item["material"]), ("101-PLATE", "sheet", "101", "DC01"))
-        self.assertEqual(item["threads"], [{"size": "M4", "count": 2}])
-        self.assertEqual(job["parts"][0]["dxf"], "0\nSECTION\n0\nEOF\n", "the flat pattern from the vault")
-        self.assertEqual([d["name"] for d in job["drawings"]], ["101-PLATE.pdf"])
+        # the vault says DC01, 2 mm, M4 x2: Fusion says Steel, 2.0 mm and shows no threads
+        self.assertEqual((item["name"], item["kind"], item["number"], item["material"]), ("101-PLATE", "sheet", "101", "Steel"))
+        self.assertNotIn("threads", item)
+        self.assertEqual(job["parts"][0]["dxf"], FUSION_DXF, "the flat pattern Fusion made, not the file of the vault")
+        self.assertNotIn("drawings", job, "the drawing of the vault is not sent")
         steps = w.posts("/step")
-        self.assertEqual([(b["name"], base64.b64decode(b["b64"])) for b in steps], [("101-PLATE.step", b"STEP-101")])
-        self.assertEqual(w.exported, [], "the STEP of the vault - Fusion exports nothing")
+        self.assertEqual([(b["name"], base64.b64decode(b["b64"])) for b in steps], [("101-PLATE.step", b"ISO-10303-21; 101-PLATE v4")])
+        self.assertEqual(w.exported, ["101-PLATE v4"], "the STEP is exported by Fusion, not taken from the vault")
+
+    def test_a_plain_solid_goes_with_its_step_and_without_a_flat_pattern(self):
+        comp = PlainPart("101-PLATE v4", "101-PLATE v4")
+        w = World(dict(LC, PDM_VAULT=self.vault_dir), comp)
+        w.m.find_sheet_metal = lambda design, allow_solid=False: (comp, None)
+        w.click_send()
+        self.assertEqual(w.texts("crash") + w.texts("err"), [])
+        job = w.posts("/job")[0]
+        self.assertEqual(job["parts"], [], "the flat pattern of the vault was made by another CAD: it is not sent")
+        self.assertEqual(job["assembly"]["items"][0]["kind"], "other", "not sheet metal in Fusion, whatever the vault says")
+        self.assertEqual([b["name"] for b in w.posts("/step")], ["101-PLATE.step"])
+
+    def test_the_drawing_of_a_part_sent_alone_is_made_by_fusion(self):
+        design = saved(types.SimpleNamespace(), "Bracket holder", ["Laser sheet"])
+        w = World(LC)
+        w.m.get_design = lambda: design
+        w.click_send()
+        self.assertEqual(w.texts("crash") + w.texts("err"), [])
+        self.assertEqual([d["name"] for d in w.posts("/job")[0]["drawings"]], ["Bracket.pdf"])
+        self.assertEqual(w.drawn, ["Laser sheet"])
+        self.assertIn("1 drawing", w.texts("msg")[0])
 
     def test_the_holes_come_from_the_model_in_fusion(self):
         from test_model_holes import countersunk, tapped, thread

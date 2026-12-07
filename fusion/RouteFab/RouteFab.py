@@ -20,6 +20,10 @@
 # ============================================================================
 import adsk.core
 import adsk.fusion
+try:
+    import adsk.drawing             # drawings -> PDF; where Fusion has no such interface the add-in works without it
+except Exception:
+    pass
 import base64
 import datetime
 import json
@@ -83,7 +87,7 @@ SETTINGS_PATH = os.path.join(own_folder(os.environ.get("APPDATA", os.path.expand
 # ---- "a newer version is available" check (same rules as the SolidWorks add-in, UpdateCheck.cs) ----
 # Version of the installer this file ships in. MUST match AppVersion in installer/RouteFab-Setup.iss
 # (checked by scripts/addins-version-check.mjs).
-SUITE_VERSION = "1.17.1"
+SUITE_VERSION = "1.18.5"
 UPDATE_STATE_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "update-check.json")
 RELEASES_PAGE = "https://github.com/routefab/cad-addins/releases/latest"
 # download links taken from the server's answer: only of this repository, under its address now or before it moved
@@ -112,7 +116,7 @@ DEFAULTS = {
     "ATTACH_CAD": True,           # Fusion archive (.f3d)
     "OPEN_APP": True,             # true: open RouteFab in the browser; false: silent /api/quote + write to Odoo from here
     "SEND_ODOO_FROM_APP": True,   # true: RouteFab's "Save to Odoo" writes to Odoo directly (credentials travel with the job)
-    "PDM_VAULT": "",              # folder of the shared vault (part data, flat patterns, drawings, STEP by part name); empty = none
+    "PDM_VAULT": "",              # folder of the shared vault (the "Vault" button: open, take ownership, check in); empty = none
     "PDM_WORKDIR": "",            # where the copies of files opened from the vault are kept; empty = Documents\RouteFab Vault
     "EXPORT_STEP": True,          # sending an assembly: STEP of every made part and of the assemblies travels to RouteFab
 }
@@ -726,9 +730,10 @@ def find_sheet_metal(design, allow_solid=False):
     """(component, sheet metal body) to export, or (None, None) with an error shown.
     Order: selected body -> selected occurrence's component -> root component -> the ONLY
     component in the design that has a sheet metal body (parts are often nested in a sub-component).
-    allow_solid: the part is sent to RouteFab as a product of one part, where the flat pattern comes from the vault
-    and the STEP goes with it - so a part without a sheet metal body (opened from the vault, imported: a plain solid)
-    is taken too, as (component, None). The roads that make the flat pattern in Fusion themselves do not allow it."""
+    allow_solid: the part is sent to RouteFab as a product of one part, where its STEP goes with it - so a part
+    without a sheet metal body (opened from the vault, imported: a plain solid) is taken too, as (component, None);
+    one RouteFab takes for a sheet part is converted to sheet metal on the way (convert_plain_sheets), any other goes
+    with its STEP and without a flat pattern. The roads that need the flat pattern do not allow it."""
     sel = _ui.activeSelections
     if sel.count == 1:
         ent = sel.item(0).entity
@@ -938,7 +943,7 @@ def part_label(comp):
 
 def part_goes_as_product(s):
     """True when a single part is sent to RouteFab as a product of one part (the browser opens there). Then the part
-    need not be Fusion sheet metal: its flat pattern comes from the vault when the vault has one, its STEP goes with it."""
+    need not be Fusion sheet metal: its STEP goes with it, and without a sheet metal body it has no flat pattern."""
     return bool(s.get("OPEN_APP")) and routefab_key_set(s)
 
 
@@ -962,6 +967,15 @@ def send_to_odoo(pick=None, pending=None):
         number = component_number(comp)
         if not number:
             return
+    if not (pick and pick.get("action") == "odoo") and s.get("OPEN_APP") and routefab_key_set(s):
+        # One road, the same as in the SolidWorks add-in: a single part is the
+        # product and its only part - the same data (threads, countersinks), drawing and STEP as with a whole
+        # assembly, and the product is set up and created in Odoo from RouteFab, not from here.
+        if pick and pick.get("mode") in ("product", "template"):
+            log("part send: the product row picked in the Send dialog (%s) is not used - RouteFab finds the Odoo product by the number"
+                % (pick.get("code") or pick.get("pid")))
+        send_assembly(s, design, use_odoo, comp)
+        return
     progress = _Progress(title)
     try:
         if pick and pick.get("action") == "odoo" and body is None:
@@ -970,14 +984,6 @@ def send_to_odoo(pick=None, pending=None):
                 "Convert the body (Sheet Metal -> Convert to Sheet Metal), or choose \"Send to RouteFab\"." % title)
         elif pick and pick.get("action") == "odoo":
             _direct_send(s, design, comp, body, title, number, progress, pick)
-        elif s.get("OPEN_APP") and routefab_key_set(s):
-            # One road, the same as in the SolidWorks add-in: a single part is the
-            # product and its only part - the same data (threads, countersinks), drawing and STEP as with a whole
-            # assembly, and the product is set up and created in Odoo from RouteFab, not from here.
-            if pick and pick.get("mode") in ("product", "template"):
-                log("part send: the product row picked in the Send dialog (%s) is not used - RouteFab finds the Odoo product by the number"
-                    % (pick.get("code") or pick.get("pid")))
-            _send_assembly_steps(s, design, comp, progress, use_odoo)
         else:
             _send_steps(s, design, comp, body, title, number, progress, pick, use_odoo)
     finally:
@@ -1229,12 +1235,12 @@ def _send_steps(s, design, comp, body, title, number, progress, pick=None, use_o
            ("\n\nWarning: " + warn_text) if warn_text else ""), "RouteFab -> Odoo")
 
 
-# ---------------- vault: part data shared between CAD systems ----------------
-# The vault is a plain folder (setting PDM_VAULT, usually on a shared drive) that holds every part and assembly once,
-# by name: its data (kind, number, material, thickness, bends, threads) and its files (STEP, flat pattern DXF,
-# drawing PDF). It is filled outside Fusion (RouteFab pdm/pdm.mjs - e.g. from a product sent from SolidWorks) and only
-# read here. A model that came into Fusion through STEP is plain solids: with the vault its parts keep everything the
-# original CAD system knew about them. Format: <vault>/vault.json (index) + <vault>/items/<name>/item.json.
+# ---------------- vault: the names of its parts ----------------
+# The vault is a plain folder (setting PDM_VAULT, usually on a shared drive) that keeps every part and assembly once,
+# by name, with its files. It is a place to keep files: what is sent to RouteFab is read from the model in Fusion and
+# never from the vault. Here is only what the vault window needs to know a part of the vault in the Fusion model:
+# one key for a name, and the record of a part by its name.
+# Format: <vault>/vault.json (index) + <vault>/items/<name>/item.json.
 _VAULT_EXT_RE = re.compile(r"\.(sldprt|sldasm|slddrw|step|stp|dxf|pdf|f3d|f3z|iges|igs|x_t|x_b|sat)$", re.IGNORECASE)
 
 
@@ -1247,23 +1253,6 @@ def vault_key(name):
     s = re.sub(r"\s*\(\d+\)$", "", s)
     s = re.sub(r"\s+v\d+$", "", s, flags=re.IGNORECASE).strip()
     return s.lower()
-
-
-def vault_open(path):
-    """The vault in that folder, or None (no folder set, no vault there, not readable): the add-in then works without it."""
-    path = str(path or "").strip()
-    if not path:
-        return None
-    try:
-        with open(os.path.join(path, "vault.json"), "r", encoding="utf-8-sig") as f:
-            index = json.load(f)
-        if not isinstance(index, dict) or index.get("format") != "cad-vault" or not isinstance(index.get("items"), dict):
-            return None
-        if to_int(index.get("version"), 0) > 1:
-            return None                     # written by a newer tool: not guessed at
-        return {"dir": path, "items": index["items"]}
-    except Exception:
-        return None
 
 
 def vault_item(vault, name):
@@ -1289,24 +1278,11 @@ def vault_item(vault, name):
         return None
 
 
-def vault_file(vault, record, kind):
-    """Full path of the part's current file of that kind ("step" | "dxf" | "pdf"), or "" when the vault has none."""
-    try:
-        f = (record.get("files") or {}).get(kind)
-        if not vault or not f:
-            return ""
-        entry = vault["items"].get(str(record.get("key") or "")) or {}
-        path = os.path.join(vault["dir"], "items", str(entry.get("dir") or ""), "r%03d" % int(f["rev"]), str(f["name"]))
-        return path if os.path.isfile(path) else ""
-    except Exception:
-        return ""
-
-
 # ---------------- assembly: the whole product in one click ----------------
 # The same road as the SolidWorks add-in: structure of the assembly + flat pattern of every sheet part + drawings +
 # STEP models -> one RouteFab job; RouteFab opens with the whole product and creates it in Odoo from there.
-# The structure always comes from the Fusion model. Data and files of a part come from the vault when the part is
-# there, otherwise from Fusion (sheet metal rule, body material, flat pattern, STEP export).
+# Everything that is sent is read from the model in Fusion: the structure, the data of a part (sheet metal rule, body
+# material, threads), its flat pattern, its STEP and the PDF of its drawing. Nothing is taken from the vault.
 ASM_MAX_PARTS = 300                        # limits of the RouteFab server (and of the SolidWorks add-in)
 ASM_MAX_DXF_BYTES = 4 * 1024 * 1024
 ASM_MAX_DRAWING_BYTES = 10 * 1024 * 1024
@@ -1314,7 +1290,7 @@ ASM_MAX_DRAWINGS_BYTES = 17 * 1024 * 1024
 ASM_MAX_STEP_BYTES = 20 * 1024 * 1024
 ASM_MAX_STEPS_BYTES = 88 * 1024 * 1024
 ASM_MAX_STEPS = 280
-ASM_KINDS = ("assembly", "sheet", "profile", "purchased", "machined", "other")
+_UNNAMED_RE = re.compile(r"^(untitled|\(unsaved\)|\d{4}-\d{2}-\d{2})", re.IGNORECASE)     # a document Fusion named itself
 
 
 LOG_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "fusion-addin.log")
@@ -1322,7 +1298,7 @@ LOG_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "fusion-addin.log")
 
 def log(text):
     """One line into %APPDATA%\\RouteFab\\fusion-addin.log (this PC only; no keys are ever written). When an assembly
-    does not arrive as expected, this file tells what Fusion showed and what the vault knew. Never fails the command."""
+    does not arrive as expected, this file tells what Fusion showed. Never fails the command."""
     try:
         os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
         try:
@@ -1403,7 +1379,8 @@ def assembly_design():
 def asm_root(root, vault=None):
     """The component that IS the product. Fusion puts the content of an opened STEP file into one component inside
     the document ("1000-X v1" -> "1000-X" -> the real tree): the inner one is the product when the document has
-    its name, or when the vault knows the inner one and not the document (an unsaved "Untitled" import).
+    its name, or no name of its own (an unsaved "Untitled" import). The vault window gives the vault too: there the
+    inner one is also the product when the vault knows it and not the document.
     A document with another name of its own is a level of the product and stays."""
     try:
         occs = list(_each(root.occurrences))
@@ -1412,6 +1389,8 @@ def asm_root(root, vault=None):
             if inner.occurrences.count > 0:
                 outer_name, inner_name = clean_title(str(root.name or "")), clean_title(str(inner.name or ""))
                 if vault_key(inner_name) == vault_key(outer_name):
+                    return inner
+                if not outer_name or _UNNAMED_RE.match(outer_name):
                     return inner
                 if vault and vault_item(vault, inner_name) and not vault_item(vault, outer_name):
                     return inner
@@ -1457,7 +1436,8 @@ def asm_tree(root):
 
 # ---------------- holes of a part: threads and countersinks read from the Fusion model ----------------
 # Holes and countersinks are taken from the Fusion model the same way as from the SolidWorks model.
-# Threads: the thread features of the component (a tapped hole of the Hole command makes one too). Countersinks: the
+# Threads: the thread features of the component, and the thread a tapped hole of the Hole command keeps (Fusion makes
+# a thread feature for it that is not shown in the timeline). Countersinks: the
 # shape itself - a conical face of a hole that is wider than the hole it opens; that also covers a body that came
 # through STEP and has no hole features. Nothing here may stop a sending: what cannot be read is left out and logged.
 _COARSE_PITCH = {1.6: 0.35, 2.0: 0.4, 2.5: 0.45, 3.0: 0.5, 3.5: 0.6, 4.0: 0.7, 5.0: 0.8, 6.0: 1.0, 8.0: 1.25, 10.0: 1.5,
@@ -1601,7 +1581,18 @@ def model_holes(comp):
                 if r:
                     faces.append(r)
         counts, order, notes = {}, [], []
-        for feature in _each(comp.features.threadFeatures):
+        features = list(_each(comp.features.threadFeatures))
+        try:
+            for hole in _each(comp.features.holeFeatures):
+                try:
+                    tapped = None if getattr(hole, "isSuppressed", False) else hole.thread
+                    if tapped is not None and not any(tapped is f or tapped == f for f in features):
+                        features.append(tapped)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        for feature in features:
             try:
                 if getattr(feature, "isSuppressed", False):
                     continue
@@ -1633,28 +1624,23 @@ def _holes_text(threads, countersinks):
 
 
 def _apply_model_holes(item, comp, name):
-    """Puts the threads and countersinks of the Fusion model into the item. What the model does not show (a body that
-    came through STEP has no thread features) stays as the vault had it."""
+    """Puts the threads and countersinks of the Fusion model into the item of a made part."""
     if item.get("kind") in ("assembly", "purchased"):
         return
     got = model_holes(comp)
     if got is None:
         return
-    had = _holes_text(item.get("threads"), item.get("countersinks"))
     if got["threads"]:
         item["threads"] = got["threads"]
     if got["countersinks"] > 0:
         item["countersinks"] = got["countersinks"]
     now = _holes_text(item.get("threads"), item.get("countersinks"))
     if now or got["notes"]:
-        log("  \"%s\": holes from the model: %s%s%s" % (
-            name, _holes_text(got["threads"], got["countersinks"]) or "none",
-            (" (the vault had %s)" % had) if had and had != now else (" (kept from the vault: %s)" % had) if had and not _holes_text(got["threads"], got["countersinks"]) else "",
-            ("; " + "; ".join(got["notes"])) if got["notes"] else ""))
+        log("  \"%s\": holes from the model: %s%s" % (name, now or "none", ("; " + "; ".join(got["notes"])) if got["notes"] else ""))
 
 
 def _fusion_item(comp, name, is_asm):
-    """What Fusion itself knows about a component that is not in the vault."""
+    """What Fusion itself knows about a component: the data of every item that is sent."""
     item = {"kind": "assembly" if is_asm else "other", "name": name}
     m = re.match(r"^(\d{3,})-", name)
     number = m.group(1) if m else ""
@@ -1669,6 +1655,12 @@ def _fusion_item(comp, name, is_asm):
         item["number"] = number
     if is_asm:
         return item
+    try:
+        if comp.isLibraryItem is True:            # a part of Fusion's own fastener library: bought, not made
+            item["kind"] = "purchased"
+            return item
+    except Exception:
+        pass
     sheet_body = None
     try:
         sheet_body = sheet_metal_body(comp)
@@ -1714,6 +1706,8 @@ def _fusion_item(comp, name, is_asm):
 
 def asm_doc(nodes, root_uid, vault):
     """The assembly in the common format of RouteFab ("cad-assembly", the one every CAD add-in writes).
+    Every item is described by what Fusion shows. The vault is given by the vault window only (the sending gives
+    none) and tells one thing: which item of the vault a component is - its record and the name the vault has for it.
     Returns (document, info); info[item id] = {"comp", "record" (the vault's, or None), "name"}."""
     info, id_of, taken, by_record = {}, {}, set(), {}
     for uid, node in nodes.items():
@@ -1734,7 +1728,7 @@ def asm_doc(nodes, root_uid, vault):
         info[iid] = {"comp": node["comp"], "record": record, "name": name, "uid": uid}
     items = []
     for iid, meta in info.items():
-        node, record, name = nodes[meta["uid"]], meta["record"], meta["name"]
+        node, name = nodes[meta["uid"]], meta["name"]
         children, order = {}, []
         for cu, q in node["children"]:
             cid = id_of[cu]
@@ -1744,26 +1738,7 @@ def asm_doc(nodes, root_uid, vault):
                 order.append(cid)
             children[cid] = children.get(cid, 0) + q
         is_asm = len(order) > 0
-        if record:
-            item = dict(record["item"])
-            for k in ("id", "children", "files"):
-                item.pop(k, None)
-            item["name"] = name
-            if is_asm:
-                item["kind"] = "assembly"
-            elif item.get("kind") == "assembly":
-                item["kind"] = "other"          # an assembly of the vault that is one body here
-            files = {}
-            for kind in ("step", "dxf", "pdf"):
-                f = (record.get("files") or {}).get(kind)
-                if isinstance(f, dict) and f.get("name"):
-                    files[kind] = str(f["name"])
-            if files:
-                item["files"] = files
-        else:
-            item = _fusion_item(node["comp"], name, is_asm)
-        if item.get("kind") not in ASM_KINDS:
-            item["kind"] = "other"
+        item = _fusion_item(node["comp"], name, is_asm)
         if not is_asm:
             _apply_model_holes(item, node["comp"], name)
         if is_asm:
@@ -1797,35 +1772,6 @@ def asm_quantities(doc):
     return total
 
 
-def asm_vault_diff(doc, info):
-    """Where the structure in Fusion differs from the one the vault holds - one line per assembly. The Fusion model is
-    what gets sent; the user is told, because e.g. a STEP file made from SolidWorks leaves hidden parts out."""
-    name_of = dict((i["id"], i.get("name") or i["id"]) for i in doc["items"])
-    lines = []
-    for item in doc["items"]:
-        record = info[item["id"]]["record"]
-        if not record or not item.get("children") or not record.get("children"):
-            continue
-        here, label = {}, {}
-        for c in item["children"]:
-            k = vault_key(name_of[c["item"]])
-            here[k] = here.get(k, 0) + c["qty"]
-            label[k] = name_of[c["item"]]
-        there = dict((str(c.get("key") or ""), c) for c in record["children"] if isinstance(c, dict))
-        diffs = []
-        for k, q in here.items():
-            if k not in there:
-                diffs.append("%s: %s here, not in the vault" % (label[k], num_str(q)))
-            elif to_float(there[k].get("qty")) != q:
-                diffs.append("%s: %s here, %s in the vault" % (label[k], num_str(q), num_str(there[k].get("qty"))))
-        for k, c in there.items():
-            if k not in here:
-                diffs.append("%s: not here, %s in the vault" % (c.get("name") or k, num_str(c.get("qty"))))
-        if diffs:
-            lines.append("%s - %s" % (item.get("name") or item["id"], "; ".join(diffs)))
-    return lines
-
-
 def export_step(design, comp, path):
     """STEP of one component (a part or a whole sub-assembly)."""
     if os.path.isfile(path):
@@ -1849,32 +1795,326 @@ def _native_flat_dxf(design, comp, path):
         return ""
 
 
-def asm_collect(s, design, doc, info, vault, tmp, progress):
-    """Files of every item: flat pattern (sheet parts), drawing, STEP - from the vault first, then made by Fusion.
+# ---------------- a plain solid that is a sheet part ----------------
+# A part cut or bent from sheet may be a plain solid in Fusion (an imported body, a part modelled without the sheet
+# metal tools). Fusion unfolds sheet metal only, so such a body is converted to sheet metal before the model is read:
+# its thickness, its flat pattern and its kind then come from Fusion like those of any sheet metal part.
+# Whether a body is a sheet part is not decided here. RouteFab is sent the STEP of the body and answers "sheet", "no"
+# or "ask" - it cannot tell, the person is asked once and the answer is kept in the design with the part. Fusion's own
+# conversion has the last word. The conversion changes the design: the closing message names every converted part.
+SHAPES = ("sheet", "ask", "no")
+
+
+def plain_solid(comp):
+    """The one plain solid body of a part, or None: a bought part, a sheet metal body, a surface, several bodies."""
+    try:
+        if getattr(comp, "isLibraryItem", False) is True:
+            return None
+        bodies = list(_each(comp.bRepBodies))
+        if len(bodies) != 1:
+            return None
+        body = bodies[0]
+        if getattr(body, "isSheetMetal", False) or not getattr(body, "isSolid", True):
+            return None
+        return body
+    except Exception:
+        return None
+
+
+def ask_shape(s, step_path, name):
+    """RouteFab's word on the body in that STEP file: ("sheet" | "ask" | "no", thickness in mm).
+    (None, why) - RouteFab gave no answer; (None, None) - there is no RouteFab session (the user was told)."""
+    try:
+        with open(step_path, "rb") as f:
+            b64 = base64.b64encode(f.read()).decode("ascii")
+    except Exception:
+        return None, "the STEP file could not be read"
+    status, resp = lc_post(s, "/shape", {"name": safe_name(name) + ".step", "step_b64": b64})
+    if status is None:
+        return None, None
+    if status in (413, 422):
+        return "no", 0.0                # RouteFab cannot read this one body: not a reason to stop asking about the rest
+    if status != 200:
+        return None, "HTTP %s" % status
+    try:
+        data = json.loads(resp)
+        shape = data.get("shape")
+    except Exception:
+        shape = None
+    if shape not in SHAPES:
+        return None, "an answer that could not be read"
+    return shape, to_float(data.get("thickness"))
+
+
+def _sheet_rule(design, material):
+    """The sheet metal rule of Fusion's library for the material of the body: stainless steel, aluminium, otherwise
+    steel; the metric one first. Nothing fits - the first rule there is (Fusion sets the thickness from the body
+    anyway). None - the library has no rules."""
+    try:
+        rules = list(_each(design.librarySheetMetalRules))
+    except Exception:
+        rules = []
+    if not rules:
+        return None
+    m = str(material or "").lower()
+    want = "stainless" if "stainless" in m else "alumin" if "alumin" in m else "steel"
+    for metric in (True, False):
+        for rule in rules:
+            low = str(getattr(rule, "name", "") or "").lower()
+            if want in low and (want != "steel" or "stainless" not in low) and (("(mm)" in low) == metric):
+                return rule
+    return rules[0]
+
+
+def make_sheet_metal(design, comp, body):
+    """Converts the plain solid body of a part to Fusion sheet metal; its largest flat face is the base.
+    Returns ("done", "") or ("failed", what stopped it)."""
+    if not hasattr(body, "convertToSheetMetal"):
+        return ("failed", "this Fusion cannot convert a body to sheet metal yet (update Fusion)")
+    rule = _sheet_rule(design, body_material_name(body))
+    if rule is None:
+        return ("failed", "Fusion's library has no sheet metal rules")
+    face = largest_planar_face(body)
+    if face is None:
+        return ("failed", "the body has no flat face")
+    why = ""
+    for activate in (False, True):      # a body inside another component may need that component to be the active one
+        if activate:
+            try:
+                occs = design.rootComponent.allOccurrencesByComponent(comp)
+                if occs.count == 0:
+                    break
+                occs.item(0).activate()
+                face = largest_planar_face(body) or face
+            except Exception:
+                break
+        try:
+            body.convertToSheetMetal(face, rule)
+            if getattr(body, "isSheetMetal", False):
+                return ("done", "")
+            why = "Fusion took the command but the body is still not sheet metal"
+        except Exception as e:
+            text = str(e).strip()
+            why = text.splitlines()[0][:200] if text else type(e).__name__
+        finally:
+            if activate:
+                try:
+                    design.activateRootComponent()
+                except Exception:
+                    pass
+    return ("failed", why)
+
+
+def _said_sheet(comp, name, t_mm):
+    """The person's word on a body RouteFab cannot tell about. Asked once: the answer is kept in the design, with
+    the part."""
+    said = _attr(comp, "sheetPart")
+    if said not in ("yes", "no"):
+        yes = ask_yes_no("RouteFab cannot tell whether \"%s\" (a flat body %s mm thick) is cut from sheet.\n\nIs it cut from sheet?\n\n"
+                         "Yes - it becomes Fusion sheet metal and is sent with its flat pattern.\n"
+                         "No - it is sent with its STEP only.\n\nThe answer is kept in the design." % (name, num_str(t_mm)))
+        said = "yes" if yes else "no"
+        _set_attr(comp, "sheetPart", said)
+    return said == "yes"
+
+
+def convert_plain_sheets(s, design, nodes, tmp, progress):
+    """Before the model is read: RouteFab is asked about every part that is one plain solid, and what it takes for a
+    sheet part becomes Fusion sheet metal. A part the person once said is not cut from sheet is not asked about again.
+    Returns {"done": ["name (2 mm)"], "failed": ["name: why"], "unasked": why RouteFab gave no answer ("" - it did),
+    "stop": True - there is no RouteFab session, "steps": {component uid: the STEP file made for the question}}."""
+    out = {"done": [], "failed": [], "unasked": "", "stop": False, "steps": {}}
+    todo = [(uid, node) for uid, node in nodes.items()
+            if not node["children"] and plain_solid(node["comp"]) is not None and _attr(node["comp"], "sheetPart") != "no"]
+    if not todo:
+        return out
+    folder = os.path.join(tmp, "shape")
+    if not os.path.isdir(folder):
+        os.makedirs(folder)
+    for i, (uid, node) in enumerate(todo):
+        comp, name = node["comp"], node["name"]
+        progress(2 + int(6.0 * i / len(todo)), "Sheet part or not? %d of %d: %s" % (i + 1, len(todo), name))
+        path = os.path.join(folder, "%d.step" % i)
+        try:
+            made = export_step(design, comp, path)
+        except Exception:
+            made = False
+        if not made:
+            continue                    # the sending reports a STEP that cannot be exported
+        out["steps"][uid] = path
+        shape, t = ask_shape(s, path, name)
+        if shape is None:
+            if t is None:
+                out["stop"] = True
+            else:
+                out["unasked"] = t
+                log("  RouteFab did not say whether \"%s\" is a sheet part: %s" % (name, t))
+            break
+        log("  \"%s\": RouteFab says %s%s" % (name, shape, ", %s mm" % num_str(t) if shape != "no" else ""))
+        if shape == "no" or (shape == "ask" and not _said_sheet(comp, name, t)):
+            continue
+        state, why = make_sheet_metal(design, comp, plain_solid(comp))
+        if state == "done":
+            out["done"].append("%s (%s mm)" % (name, num_str(t)))
+            log("  \"%s\": converted to sheet metal" % name)
+        else:
+            out["failed"].append("%s: %s" % (name, why))
+            log("  \"%s\": not converted: %s" % (name, why))
+    return out
+
+
+# ---------------- drawings: the PDF Fusion makes from its own drawing ----------------
+# A drawing is a document of its own in Fusion's storage that points at the design it was made from. The drawings of
+# the design that is sent (and of the designs linked into it) are found there, each one is opened, exported as PDF
+# and closed again.
+def fusion_drawings(design):
+    """The drawings Fusion keeps of this design and of the designs linked into it:
+    [{"name": the drawing's, "of": the name of the design it was made from, "file": its file in Fusion's storage}].
+    A design that was never saved has none. Never raises."""
+    files = []
+    try:
+        document = design.parentDocument
+    except Exception:
+        return []
+    try:
+        if document.isSaved:
+            files.append(document.dataFile)
+    except Exception:
+        pass
+    try:
+        for ref in _each(document.allDocumentReferences):
+            try:
+                files.append(ref.dataFile)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    found, seen = [], set()
+    for f in files:
+        try:
+            of = str(f.name or "")
+            for d in _each(f.parentReferences):          # whatever points at the design: drawings, and assemblies it is in
+                if str(d.fileExtension or "").lower().lstrip(".") != "f2d":
+                    continue
+                key = str(d.id or d.name)
+                if key in seen:
+                    continue
+                seen.add(key)
+                found.append({"name": str(d.name or ""), "of": of, "file": d})
+        except Exception:
+            continue
+    return found
+
+
+def _drawing_title(name):
+    """The name of a drawing without what Fusion adds to it: "101-PLATE Drawing v2" -> "101-PLATE"."""
+    return re.sub(r"\s+drawing(\s*\(?\d+\)?)?$", "", clean_title(str(name or "")), flags=re.IGNORECASE)
+
+
+def match_drawings(drawings, names):
+    """Which drawing is whose: ({item name: drawing}, [names of the drawings that fit no item]).
+    A drawing named after an item is the drawing of that item ("101-PLATE Drawing" -> 101-PLATE). The one other
+    drawing of a design is the drawing of the item with the name of that design. A part that is sent alone takes
+    the only drawing there is, whatever its name."""
+    by_key = {}
+    for n in names:
+        by_key.setdefault(vault_key(n), n)
+    matched, rest = {}, []
+    for d in drawings:
+        n = by_key.get(vault_key(_drawing_title(d["name"])))
+        if n and n not in matched:
+            matched[n] = d
+        else:
+            rest.append(d)
+    per_design, loose = {}, []
+    for d in rest:
+        per_design.setdefault(vault_key(d["of"]), []).append(d)
+    for key, ds in per_design.items():
+        n = by_key.get(key)
+        if n and n not in matched and len(ds) == 1:
+            matched[n] = ds[0]
+        else:
+            loose.extend(ds)
+    if len(names) == 1 and names[0] not in matched and len(loose) == 1:
+        matched[names[0]] = loose.pop()
+    return matched, [d["name"] for d in loose]
+
+
+def export_drawing_pdf(data_file, path):
+    """PDF of one drawing of Fusion's storage; True when the file was written. Fusion exports a drawing only while
+    it is open: it is opened, exported and closed again without saving. One the person has open is used as it is and
+    stays open. Works only outside a command (see run_after_command)."""
+    api = getattr(adsk, "drawing", None)
+    if api is None:
+        return False
+    doc, opened_here = None, False
+    for d in _each(_app.documents):
+        try:
+            if d.dataFile.id == data_file.id:
+                doc = d
+                break
+        except Exception:
+            continue                                     # a document that was never saved has no file
+    if doc is None:
+        doc = _app.documents.open(data_file, True)
+        opened_here = True
+    if not doc:
+        return False
+    try:
+        drawing_doc = api.DrawingDocument.cast(doc)
+        if not drawing_doc:
+            return False
+        if os.path.isfile(path):
+            os.remove(path)
+        em = drawing_doc.drawing.exportManager
+        opts = em.createPDFExportOptions(path)
+        if not opts:
+            return False
+        opts.openPDF = False
+        return bool(em.execute(opts)) and os.path.isfile(path)
+    finally:
+        if opened_here:
+            try:
+                doc.close(False)
+            except Exception:
+                log("drawing \"%s\" could not be closed\n%s" % (getattr(data_file, "name", ""), traceback.format_exc()))
+
+
+def _show_again(design):
+    """After drawings were opened: the design the person works in is the document in front again."""
+    try:
+        document = design.parentDocument
+        if not document.isActive:
+            document.activate()
+    except Exception:
+        pass
+
+
+def asm_collect(s, design, doc, info, tmp, progress, ready=None):
+    """Files of every item, all made by Fusion from the model that is sent: the flat pattern of a sheet metal part,
+    the STEP of every item that is not bought, the PDF of the drawings Fusion keeps of the design.
+    ready = {component uid: a STEP file Fusion already made of it in this sending}: it is not exported twice.
     One part that fails never stops the rest; what is missing is listed for the user."""
     qty = asm_quantities(doc)
     gas = s.get("DEFAULT_GAS") or "O2"
     want_step = bool(s.get("EXPORT_STEP", True))
-    out = {"parts": [], "drawings": [], "steps": [], "no_flat": [], "skipped": [], "from_vault": 0}
+    out = {"parts": [], "drawings": [], "steps": [], "no_flat": [], "skipped": [], "loose_drawings": []}
     seen = set()
-    drawings_bytes = 0
+    names = []
     steps_bytes = 0
     n = len(doc["items"])
     for i, item in enumerate(doc["items"]):
         iid = item["id"]
         name = str(item.get("name") or iid)
-        comp, record = info[iid]["comp"], info[iid]["record"]
-        if record:
-            out["from_vault"] += 1
+        comp = info[iid]["comp"]
         if name.lower() in seen:
             continue                    # a second component of the same name: its files would collide
         seen.add(name.lower())
-        progress(8 + int(62.0 * i / max(n, 1)), "Item %d of %d: %s" % (i + 1, n, name))
+        names.append(name)
+        progress(8 + int(52.0 * i / max(n, 1)), "Item %d of %d: %s" % (i + 1, n, name))
 
         if item.get("kind") == "sheet" and qty.get(iid, 0) > 0:
-            dxf_path = vault_file(vault, record, "dxf") if record else ""
-            if not dxf_path:
-                dxf_path = _native_flat_dxf(design, comp, os.path.join(tmp, safe_name(name) + ".dxf"))
+            dxf_path = _native_flat_dxf(design, comp, os.path.join(tmp, safe_name(name) + ".dxf"))
             thick = to_float((item.get("sheet") or {}).get("thicknessMm"))
             ok = False
             try:
@@ -1889,55 +2129,134 @@ def asm_collect(s, design, doc, info, vault, tmp, progress):
             if not ok:
                 out["no_flat"].append(name)
 
-        pdf_path = vault_file(vault, record, "pdf") if record else ""
-        if pdf_path:
+        if want_step and item.get("kind") != "purchased":
+            step_path = os.path.join(tmp, safe_name(name) + ".step")
+            have = (ready or {}).get(_comp_uid(comp))
             try:
-                size = os.path.getsize(pdf_path)
-                with open(pdf_path, "rb") as f:
-                    data = f.read()
-                if data[:4] == b"%PDF" and size <= ASM_MAX_DRAWING_BYTES and drawings_bytes + size <= ASM_MAX_DRAWINGS_BYTES:
-                    drawings_bytes += size
-                    out["drawings"].append({"name": name + ".pdf", "b64": base64.b64encode(data).decode("ascii")})
+                if have and os.path.isfile(have):
+                    os.replace(have, step_path)
+                    made = True
                 else:
-                    out["skipped"].append(name + " (drawing too large)")
+                    made = export_step(design, comp, step_path)
             except Exception:
-                out["skipped"].append(name + " (drawing not readable)")
+                made = False
+            if not made:
+                out["skipped"].append(name + " (STEP export failed)")
+                continue
+            try:
+                size = os.path.getsize(step_path)
+            except Exception:
+                size = ASM_MAX_STEP_BYTES + 1
+            if size > ASM_MAX_STEP_BYTES or steps_bytes + size > ASM_MAX_STEPS_BYTES or len(out["steps"]) >= ASM_MAX_STEPS:
+                out["skipped"].append(name + " (STEP too large)")
+            else:
+                steps_bytes += size
+                out["steps"].append((name + ".step", step_path))
 
-        if want_step:
-            step_path = vault_file(vault, record, "step") if record else ""
-            if not step_path and item.get("kind") != "purchased":
-                made = os.path.join(tmp, safe_name(name) + ".step")
-                try:
-                    step_path = made if export_step(design, comp, made) else ""
-                except Exception:
-                    step_path = ""
-                if not step_path:
-                    out["skipped"].append(name + " (STEP export failed)")
-            if step_path:
-                try:
-                    size = os.path.getsize(step_path)
-                except Exception:
-                    size = ASM_MAX_STEP_BYTES + 1
-                if size > ASM_MAX_STEP_BYTES or steps_bytes + size > ASM_MAX_STEPS_BYTES or len(out["steps"]) >= ASM_MAX_STEPS:
-                    out["skipped"].append(name + " (STEP too large)")
-                else:
-                    steps_bytes += size
-                    out["steps"].append((name + ".step", step_path))
+    # The drawings come last: Fusion shows each one while it is exported, and the model is not needed any more.
+    whose, out["loose_drawings"] = match_drawings(fusion_drawings(design), names)
+    todo = [name for name in names if name in whose]
+    drawings_bytes = 0
+    for k, name in enumerate(todo):
+        if not _outside_command:
+            out["skipped"].append(name + " (drawing not exported: Fusion opens a drawing only after the command)")
+            continue
+        progress(60 + int(10.0 * k / len(todo)), "Drawing %d of %d: %s" % (k + 1, len(todo), name))
+        pdf_path = os.path.join(tmp, safe_name(name) + ".pdf")
+        try:
+            made = export_drawing_pdf(whose[name]["file"], pdf_path)
+        except Exception:
+            made = False
+            log("drawing \"%s\" of %s failed\n%s" % (whose[name]["name"], name, traceback.format_exc()))
+        if not made:
+            out["skipped"].append(name + " (drawing not exported)")
+            continue
+        try:
+            size = os.path.getsize(pdf_path)
+            with open(pdf_path, "rb") as f:
+                data = f.read()
+            if data[:4] == b"%PDF" and size <= ASM_MAX_DRAWING_BYTES and drawings_bytes + size <= ASM_MAX_DRAWINGS_BYTES:
+                drawings_bytes += size
+                out["drawings"].append({"name": name + ".pdf", "b64": base64.b64encode(data).decode("ascii")})
+            else:
+                out["skipped"].append(name + " (drawing too large)")
+        except Exception:
+            out["skipped"].append(name + " (drawing not readable)")
+    if todo and _outside_command:
+        _show_again(design)
     return out
 
 
-def send_assembly(s, design, use_odoo=True):
-    """The whole assembly -> one RouteFab job (structure, flat patterns, drawings, STEP), RouteFab opens in the browser."""
-    root = asm_root(design.rootComponent, vault_open(s.get("PDM_VAULT")) if HAS_VAULT else None)
-    progress = _Progress(clean_title(str(root.name or "assembly")))
+# ---------------- after the command ----------------
+# Fusion cannot open or close a document while a command runs, and a drawing gives its PDF only while it is open.
+# So the sending is not done inside the command of the button: the command fires a custom event, Fusion delivers it
+# when it is idle again - right after the command - and the work is done there.
+LATER_EVENT_ID = "RouteFabAfterCommand"
+_later = []                     # the work that waits for Fusion to be idle
+_later_event = None             # the custom event; None = Fusion gave none and the work runs inside the command
+_outside_command = False        # True while the work runs after the command: documents may be opened and closed
+_CustomHandlerBase = getattr(adsk.core, "CustomEventHandler", object)
+
+
+def run_after_command(fn):
+    """Runs fn right after the command that is running now. Without the custom event fn runs at once."""
+    if _later_event is not None:
+        _later.append(fn)
+        try:
+            if _app.fireCustomEvent(LATER_EVENT_ID):
+                return
+        except Exception:
+            pass
+        _later.remove(fn)
+    fn()
+
+
+class LaterHandler(_CustomHandlerBase):
+    def notify(self, args):
+        global _outside_command
+        while _later:
+            fn = _later.pop(0)
+            _outside_command = True
+            try:
+                fn()
+            except Exception:
+                _ui.messageBox("RouteFab failed:\n" + traceback.format_exc())
+            finally:
+                _outside_command = False
+
+
+def start_later():
+    """Registers the custom event (when the add-in starts)."""
+    global _later_event
     try:
-        _send_assembly_steps(s, design, root, progress, use_odoo)
+        _app.unregisterCustomEvent(LATER_EVENT_ID)       # one left behind by an add-in that did not stop cleanly
     except Exception:
-        log("assembly send failed\n" + traceback.format_exc())
-        raise
-    finally:
-        progress.hide()
-    after_command(s)
+        pass
+    try:
+        _later_event = _app.registerCustomEvent(LATER_EVENT_ID)
+        h = LaterHandler()
+        _later_event.add(h)
+        _handlers.append(h)
+    except Exception:
+        _later_event = None
+        log("the custom event could not be registered: the sending runs inside the command, without drawings\n" + traceback.format_exc())
+
+
+def send_assembly(s, design, use_odoo=True, root=None):
+    """The whole assembly (or the one part `root`) -> one RouteFab job (structure, flat patterns, drawings, STEP),
+    RouteFab opens in the browser. The work is done right after the command (run_after_command)."""
+    def work():
+        product = root if root is not None else asm_root(design.rootComponent)
+        progress = _Progress(clean_title(str(product.name or "assembly")))
+        try:
+            _send_assembly_steps(s, design, product, progress, use_odoo)
+        except Exception:
+            log("assembly send failed\n" + traceback.format_exc())
+            raise
+        finally:
+            progress.hide()
+        after_command(s)
+    run_after_command(work)
 
 
 def _send_assembly_steps(s, design, root, progress, use_odoo):
@@ -1947,23 +2266,20 @@ def _send_assembly_steps(s, design, root, progress, use_odoo):
     single = not nodes[root_uid]["children"]
     if single and (not nodes[root_uid]["name"] or re.match(r"^\d{4}-\d{2}-\d{2}", nodes[root_uid]["name"])):
         nodes[root_uid]["name"] = "part"            # an unsaved document: Fusion names it with a date stamp
-    vault_path = str(s.get("PDM_VAULT") or "").strip() if HAS_VAULT else ""
-    vault = vault_open(vault_path)
-    doc, info = asm_doc(nodes, root_uid, vault)
+    tmp = tempfile.mkdtemp(prefix="routefab_asm_")
+    sheets = convert_plain_sheets(s, design, nodes, tmp, progress)
+    if sheets["stop"]:
+        return
+    doc, info = asm_doc(nodes, root_uid, None)
     number = info[doc["root"]]["name"]
     try:
         doc_name = str(design.rootComponent.name or "")
     except Exception:
         doc_name = ""
-    log("%s send: document \"%s\", product \"%s\", %d components, vault %s"
-        % ("part" if single else "assembly", doc_name, number, len(nodes),
-           ("\"%s\"" % vault_path) if vault else ("not readable: \"%s\"" % vault_path) if vault_path else "not set"))
+    log("%s send: document \"%s\", product \"%s\", %d components" % ("part" if single else "assembly", doc_name, number, len(nodes)))
     for item in doc["items"]:
-        meta = info[item["id"]]
-        shown = str(getattr(meta["comp"], "name", "") or "")
-        log("  \"%s\" -> %s (%s)" % (shown, ("vault \"%s\"" % meta["name"]) if meta["record"] else "not in the vault", item.get("kind")))
-    tmp = tempfile.mkdtemp(prefix="routefab_asm_")
-    got = asm_collect(s, design, doc, info, vault, tmp, progress)
+        log("  \"%s\" (%s)" % (str(getattr(info[item["id"]]["comp"], "name", "") or ""), item.get("kind")))
+    got = asm_collect(s, design, doc, info, tmp, progress, sheets["steps"])
     if single:
         for p in got["parts"]:
             p["quantity"] = max(1, to_int(s.get("QUANTITY"), 1))     # the "Quantity" of the settings, as before
@@ -2029,11 +2345,10 @@ def _send_assembly_steps(s, design, root, progress, use_odoo):
             failed.append(name)
 
     log("job %s: %d flat patterns, %d drawings, %d of %d STEP" % (job_id, len(got["parts"]), len(got["drawings"]), sent, len(steps)))
-    for label, names in (("no flat pattern", got["no_flat"]), ("STEP not uploaded", failed), ("left out", got["skipped"])):
+    for label, names in (("no flat pattern", got["no_flat"]), ("STEP not uploaded", failed), ("left out", got["skipped"]),
+                         ("drawings that fit no part", got["loose_drawings"])):
         if names:
             log("  %s: %s" % (label, ", ".join(names)))
-    for line in asm_vault_diff(doc, info):
-        log("  differs from the vault: " + line)
 
     progress(96, "Opening RouteFab in the browser...")
     webbrowser.open(job_url)
@@ -2049,23 +2364,24 @@ def _send_assembly_steps(s, design, root, progress, use_odoo):
     else:
         lines = ["RouteFab opened in the browser with the assembly %s: %d items, %d flat patterns, %d drawings, %d STEP."
                  % (number, len(doc["items"]), len(got["parts"]), len(got["drawings"]), sent)]
-    if vault:
-        lines.append("Vault: %d of %d items found in %s." % (got["from_vault"], len(doc["items"]), vault_path))
-    elif vault_path:
-        lines.append("The vault folder %s could not be read: part data and files came from Fusion only." % vault_path)
-    elif HAS_VAULT:
-        lines.append("No vault is set (RouteFab Settings -> Vault folder): part data and files came from Fusion only.")
+    if sheets["done"]:
+        lines.append("Converted to sheet metal in Fusion: %s. They were plain solids that RouteFab took for sheet parts. The design is changed: save it to keep that."
+                     % some(sheets["done"]))
+    if sheets["failed"]:
+        lines.append("A sheet part by RouteFab, but Fusion could not convert it: %s. Sent with its STEP, without a flat pattern." % some(sheets["failed"]))
+    if sheets["unasked"]:
+        lines.append("RouteFab did not say which plain solids are sheet parts (%s): they were sent as they are, with their STEP only."
+                     % sheets["unasked"])
     if got["no_flat"]:
-        lines.append("No flat pattern for %d sheet part(s): %s. RouteFab marks them; their weight stays approximate."
+        lines.append("No flat pattern for %d sheet part(s): %s. Fusion could not unfold them. RouteFab marks them; their weight stays approximate."
                      % (len(got["no_flat"]), some(got["no_flat"])))
+    if got["loose_drawings"]:
+        lines.append("Drawings in Fusion that fit no part by name: %s. Name a drawing after its part (\"<part name> Drawing\") and send again."
+                     % some(got["loose_drawings"]))
     if failed:
         lines.append("%d STEP file(s) could not be uploaded: %s." % (len(failed), some(failed)))
     if got["skipped"]:
         lines.append("Left out: %s." % some(got["skipped"]))
-    diff = asm_vault_diff(doc, info)
-    if diff:
-        lines.append("The structure here differs from the vault (the model in Fusion is what was sent):\n- " + "\n- ".join(diff[:6])
-                     + ("\n- and %d more" % (len(diff) - 6) if len(diff) > 6 else ""))
     if single:
         lines.append("Check the part there and nest it" + (", then create the product in Odoo." if "odoo" in body else "."))
     else:
@@ -3069,7 +3385,7 @@ SETTINGS_FIELDS = [
     ("QUANTITY", "Quantity", "int"),
     ("OPEN_APP", "Open RouteFab in the browser", "bool"),
     ("SEND_ODOO_FROM_APP", "Save to Odoo from RouteFab app", "bool"),
-    ("PDM_VAULT", "Vault folder (part data, flat patterns and drawings by part name; empty = none)", "str"),
+    ("PDM_VAULT", "Vault folder (where the Vault button keeps parts and assemblies; empty = none)", "str"),
     ("PDM_WORKDIR", "Working folder (copies of the files you open from the vault; empty = Documents\\RouteFab Vault)", "str"),
     ("EXPORT_STEP", "Assembly: send the STEP models too", "bool"),
     ("CHECK_UPDATES", "Tell me when a newer version is available (asks once a day)", "bool"),
@@ -3104,6 +3420,42 @@ class SettingsExecuteHandler(adsk.core.CommandEventHandler):
             _ui.messageBox("RouteFab Settings failed:\n" + traceback.format_exc())
 
 
+# Folders are picked in a folder window, not only typed: the button after the field opens it. The field stays a text
+# field, so a path can still be typed or pasted.
+FOLDER_FIELDS = {
+    "PDM_VAULT": ("Choose the vault folder...", "Vault folder"),
+    "PDM_WORKDIR": ("Choose the working folder...", "Working folder"),
+}
+PICK = "_pick"
+
+
+def pick_folder(title, start):
+    """The folder window of Fusion. Returns the chosen folder, or None when the window was closed without a choice."""
+    dlg = _ui.createFolderDialog()
+    dlg.title = title
+    if start and os.path.isdir(start):
+        dlg.initialDirectory = start
+    if dlg.showDialog() != adsk.core.DialogResults.DialogOK:
+        return None
+    return dlg.folder or None
+
+
+class SettingsInputChangedHandler(adsk.core.InputChangedEventHandler):
+    def notify(self, args):
+        try:
+            key = args.input.id[:-len(PICK)] if args.input.id.endswith(PICK) else ""
+            if key not in FOLDER_FIELDS:
+                return
+            field = args.inputs.itemById(key)
+            if not field:
+                return
+            chosen = pick_folder(FOLDER_FIELDS[key][1], (field.value or "").strip())
+            if chosen:
+                field.value = chosen
+        except Exception:
+            _ui.messageBox("RouteFab Settings failed:\n" + traceback.format_exc())
+
+
 class SettingsCreatedHandler(adsk.core.CommandCreatedEventHandler):
     def notify(self, args):
         try:
@@ -3123,9 +3475,14 @@ class SettingsCreatedHandler(adsk.core.CommandCreatedEventHandler):
                     inputs.addStringValueInput(key, label, num_str(s.get(key, DEFAULTS[key])))
                 else:
                     inputs.addStringValueInput(key, label, str(s.get(key) or ""))
+                if key in FOLDER_FIELDS:
+                    inputs.addBoolValueInput(key + PICK, FOLDER_FIELDS[key][0], False, "", False)
             h = SettingsExecuteHandler()
             cmd.execute.add(h)
             _handlers.append(h)
+            hc = SettingsInputChangedHandler()
+            cmd.inputChanged.add(hc)
+            _handlers.append(hc)
         except Exception:
             _ui.messageBox("RouteFab Settings failed:\n" + traceback.format_exc())
 
@@ -3177,6 +3534,7 @@ def run(context):
         _app = adsk.core.Application.get()
         _ui = _app.userInterface
         load_settings()   # creates the JSON with defaults on first run
+        start_later()
 
         defs = _ui.commandDefinitions
         for cid in ALL_CMD_IDS:
@@ -3226,6 +3584,10 @@ def stop(context):
             cd = defs.itemById(cid)
             if cd:
                 cd.deleteMe()
+        try:
+            _app.unregisterCustomEvent(LATER_EVENT_ID)
+        except Exception:
+            pass
         del _handlers[:]
     except Exception:
         if _ui:

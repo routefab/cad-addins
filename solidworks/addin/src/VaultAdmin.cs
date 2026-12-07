@@ -481,6 +481,129 @@ namespace RouteFab.SolidWorks
             return result;
         }
 
+        /// <summary>Shows an older revision in the working folder itself: the files a document had at that revision
+        /// are put there read-only - to look at, and so that an assembly opened from the working folder shows that
+        /// revision. A copy there is replaced only when it is not somebody's work: it is read-only, or it is the
+        /// vault's newest file, or the untouched copy the vault put there. A changed copy the vault does not have is
+        /// left as it is ("kept"). The working folder remembers which revision the copy is of, so it is an old copy
+        /// there and not work to check in; the ordinary open brings the newest file back.</summary>
+        /// <param name="chosen">the person picked that revision (it may be checked in as the newest again); false = it
+        /// was put there for them, for an assembly to show it - that is only an old copy</param>
+        public static List<VaultCopy> ShowOlderRevision(VaultRef vault, string name, int rev, string workDir, string user, IEnumerable<string> kinds, bool chosen = false)
+        {
+            var record = MustHave(vault, name);
+            if (!AccessOf(vault, user, S(record, "project")).CanRead) throw new VaultException(user + " may not open \"" + S(record, "name") + "\": " + AccessOf(vault, user, S(record, "project")).Why);
+            Directory.CreateDirectory(workDir);
+            var work = ReadWork(workDir);
+            string at = NowIso();
+            var result = new List<VaultCopy>();
+            foreach (var kind in kinds)
+            {
+                string src = FileAtRevision(vault, record, kind, rev);
+                if (src == "") continue;
+                string fileName = Path.GetFileName(src);
+                string dest = Path.Combine(workDir, fileName);
+                string wanted = Sha1File(src);
+                var known = Known(work, fileName);
+                string state = "copied";
+                bool writable = false;
+                if (File.Exists(dest))
+                {
+                    string digest = Sha1File(dest);
+                    bool readOnly = (File.GetAttributes(dest) & FileAttributes.ReadOnly) != 0;
+                    if (digest == wanted) { state = "current"; writable = !readOnly; }   // the owner's own copy of that revision stays as it is
+                    else if (readOnly || HasSameFile(record, kind, dest) || (known != null && digest == S(known, "sha1"))) state = "replaced";
+                    else { state = "kept"; writable = true; }
+                }
+                if (state == "copied" || state == "replaced") { CopyOver(src, dest); SetWritable(dest, false); }
+                bool same = known != null && I(known, "rev") == rev && S(known, "sha1") == wanted;
+                bool older = chosen || (same && B(known, "older"));   // what the person chose stays chosen
+                if (state != "kept" && (!same || older != B(known, "older")))
+                {
+                    var entry = new Dictionary<string, object> { { "item", S(record, "name") }, { "key", S(record, "key") }, { "kind", kind }, { "rev", rev }, { "sha1", wanted }, { "at", at } };
+                    if (older) entry["older"] = true;
+                    D(work["files"])[fileName.ToLowerInvariant()] = entry;
+                }
+                result.Add(new VaultCopy { Kind = kind, Path = dest, State = state, Writable = writable });
+            }
+            WriteWork(workDir, work);
+            return result;
+        }
+
+        /// <summary>The older revision the working copy of that file is of, when the person chose it on purpose
+        /// (opened it, or went back to it); 0 = the copy is not such a one.</summary>
+        public static int OlderCopyRevision(string workDir, string fileName)
+        {
+            if (string.IsNullOrEmpty(workDir) || string.IsNullOrEmpty(fileName) || !Directory.Exists(workDir)) return 0;
+            var known = Known(ReadWork(workDir), fileName);
+            return known != null && B(known, "older") ? I(known, "rev") : 0;
+        }
+
+        /// <summary>How the working copy of a document's file stands against the vault: none (no copy) | current (the
+        /// vault's newest file) | older (an older revision the person chose on purpose, changed or not) | stale (made
+        /// from a revision the vault has moved on from - an old copy, not chosen) | work (changed, made from the newest).</summary>
+        public static string CopyStand(VaultRef vault, string name, string kind, string workDir)
+        {
+            var record = ReadItem(vault, name);
+            var f = record == null ? null : D(FileOf(record, kind));
+            if (f == null || string.IsNullOrEmpty(workDir) || !Directory.Exists(workDir)) return "none";
+            string dest = Path.Combine(workDir, S(f, "name"));
+            if (!File.Exists(dest)) return "none";
+            if (Sha1File(dest) == S(f, "sha1")) return "current";
+            var known = Known(ReadWork(workDir), S(f, "name"));
+            if (known == null) return "work";
+            if (B(known, "older")) return "older";
+            return I(known, "rev") < I(f, "rev") ? "stale" : "work";
+        }
+
+        /// <summary>Going back to an older revision: the files the document had at that revision become the working
+        /// copy of its owner, writable. Checked in, they are the next revision - the newest again - and the revisions
+        /// after it stay in the history. Used when a document saved in a newer release of the CAD program has to be
+        /// worked on with the older release again.
+        /// A copy of the working folder is replaced only when it is not somebody's work: it is read-only, or it is
+        /// the vault's newest file, or the untouched copy the vault put there. Work done on the older revision after
+        /// going back is kept. Any other changed copy stops it - the vault does not have that file.</summary>
+        public static List<VaultCopy> TakeOlderRevision(VaultRef vault, string name, int rev, string workDir, string user, IEnumerable<string> kinds = null)
+        {
+            var record = MustHave(vault, name);
+            if (OwnerDict(record) == null || S(OwnerDict(record), "user") != user) throw new VaultException("take ownership of \"" + S(record, "name") + "\" before going back to an older revision of it");
+            Directory.CreateDirectory(workDir);
+            var work = ReadWork(workDir);
+            string at = NowIso();
+            var plan = new List<KeyValuePair<VaultCopy, string>>();
+            foreach (var kind in kinds ?? new[] { "cad", "drw" })
+            {
+                string src = FileAtRevision(vault, record, kind, rev);
+                if (src == "") continue;
+                string fileName = Path.GetFileName(src);
+                string dest = Path.Combine(workDir, fileName);
+                string wanted = Sha1File(src);
+                var known = Known(work, fileName);
+                string state = "copied";
+                if (File.Exists(dest))
+                {
+                    string digest = Sha1File(dest);
+                    bool readOnly = (File.GetAttributes(dest) & FileAttributes.ReadOnly) != 0;
+                    if (digest == wanted) state = "current";
+                    else if (known != null && I(known, "rev") == rev && !readOnly) state = "kept";   // work on the older revision, done after going back
+                    else if (readOnly || HasSameFile(record, kind, dest) || (known != null && digest == S(known, "sha1"))) state = "replaced";
+                    else throw new VaultException("the working folder holds a changed copy of \"" + fileName + "\" that the vault does not have; check it in or move it away first");
+                }
+                plan.Add(new KeyValuePair<VaultCopy, string>(new VaultCopy { Kind = kind, Path = dest, State = state, Writable = true }, src));
+            }
+            // nothing is written before every file is known to be replaceable
+            foreach (var step in plan)
+            {
+                var copy = step.Key;
+                if (copy.State == "copied" || copy.State == "replaced") CopyOver(step.Value, copy.Path);
+                SetWritable(copy.Path, true);
+                if (copy.State != "kept")
+                    D(work["files"])[Path.GetFileName(copy.Path).ToLowerInvariant()] = new Dictionary<string, object> { { "item", S(record, "name") }, { "key", S(record, "key") }, { "kind", copy.Kind }, { "rev", rev }, { "sha1", Sha1File(step.Value) }, { "at", at }, { "older", true } };
+            }
+            WriteWork(workDir, work);
+            return plan.Select(s => s.Key).ToList();
+        }
+
         /// <summary>Is this file on the disk the very file the vault holds for that kind? (false when the vault has none)</summary>
         public static bool HasSameFile(Dictionary<string, object> record, string kind, string path)
         {

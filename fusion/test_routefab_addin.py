@@ -21,7 +21,7 @@ def _fake_adsk():
     adsk = types.ModuleType("adsk")
     core = types.ModuleType("adsk.core")
     fusion = types.ModuleType("adsk.fusion")
-    for name in ("CommandEventHandler", "CommandCreatedEventHandler", "InputChangedEventHandler"):
+    for name in ("CommandEventHandler", "CommandCreatedEventHandler", "InputChangedEventHandler", "CustomEventHandler"):
         setattr(core, name, type(name, (object,), {}))
     adsk.core, adsk.fusion = core, fusion
     sys.modules["adsk"], sys.modules["adsk.core"], sys.modules["adsk.fusion"] = adsk, core, fusion
@@ -116,6 +116,8 @@ class World(object):
         self.now = 1800000000.0    # controlled time (seconds)
         self.asked = []            # the questions of ask_yes_no
         self.answer = True         # what the user answers
+        self.shapes = {}           # what RouteFab says about a STEP by its name: {"shape", "thickness"}; unnamed - "no"
+        self.shape_status = 200    # the status of RouteFab's /shape
         w = self
         fd, self.state_path = tempfile.mkstemp(suffix=".json", prefix="lc-update-")
         os.close(fd)
@@ -140,6 +142,10 @@ class World(object):
                 return w.job_status, w.job_resp if w.job_resp is not None else json.dumps({"id": "JOB123", "url": w.JOB_URL})
             if "/job/" in url and url.endswith("/step"):
                 return 200, "{}"
+            if url.endswith("/shape"):
+                if w.shape_status != 200:
+                    return w.shape_status, "{}"
+                return 200, json.dumps(w.shapes.get(body.get("name"), {"shape": "no", "thickness": 0}))
             if url.endswith("/quote"):
                 return 200, json.dumps({"parts": [{"netKgPerPart": 1.25, "usedKgPerPart": 1.6, "secPerPart": 42,
                                                     "pricePerPart": 3.1, "partsPerSheet": 12, "algo": "grid"}]})
@@ -193,6 +199,30 @@ class World(object):
         m.export_step = export_step
         m.LOG_PATH = os.path.join(tempfile.mkdtemp(prefix="lc-log-"), "fusion-addin.log")
 
+        # Fusion "opens" a drawing of its own storage and "exports" it as PDF.
+        self.drawn = []            # names of the drawings Fusion made into PDF
+
+        def export_drawing_pdf(data_file, path):
+            w.drawn.append(data_file.name)
+            with open(path, "wb") as f:
+                f.write(b"%PDF-" + data_file.name.encode("utf-8"))
+            return True
+        m.export_drawing_pdf = export_drawing_pdf
+
+        # Fusion's custom events: a fired one reaches its handler when Fusion is idle again - after the command (idle()).
+        self.later = []
+        events = {}
+
+        def register(event_id):
+            events[event_id] = Event()
+            return events[event_id]
+
+        def fire(event_id, info=""):
+            w.later.append(events[event_id])
+            return True
+        m._app = types.SimpleNamespace(registerCustomEvent=register, fireCustomEvent=fire, unregisterCustomEvent=lambda event_id: True)
+        m.start_later()
+
         class Progress(object):
             def __init__(self, title):
                 pass
@@ -217,6 +247,13 @@ class World(object):
         if not cmd.commandInputs.added:
             for h in cmd.execute.handlers:
                 h.notify(types.SimpleNamespace(command=cmd))
+        return self.idle()
+
+    def idle(self):
+        """The command is over and Fusion is idle: the custom events that were fired reach their handlers."""
+        while self.later:
+            for h in self.later.pop(0).handlers:
+                h.notify(types.SimpleNamespace(additionalInfo=""))
         return self
 
     def confirm(self, action_name, mode_name="This is the product"):
@@ -232,7 +269,7 @@ class World(object):
         cmd = types.SimpleNamespace(commandInputs=types.SimpleNamespace(itemById=item))
         for h in self.cmd.execute.handlers:
             h.notify(types.SimpleNamespace(command=cmd))
-        return self
+        return self.idle()
 
     def posts(self, suffix):
         return [b for (meth, url, b) in self.http_calls if url.endswith(suffix)]
@@ -584,6 +621,86 @@ class WithoutTheVault(unittest.TestCase):
             if kept_module is not None:
                 sys.modules["lcvault"] = kept_module
         self.assertTrue(load_addin().HAS_VAULT)
+
+
+class SettingsFolders(unittest.TestCase):
+    """The vault folder and the working folder are picked in a folder window, as in the SolidWorks add-in.
+    The fields stay ordinary text fields, so a path can still be typed or pasted."""
+
+    def _world(self, shown=None, result=0):
+        w = World({"PDM_VAULT": "", "PDM_WORKDIR": ""})
+        m = w.m
+        m.adsk.core.DialogResults = types.SimpleNamespace(DialogOK=0, DialogCancel=1)
+        dialogs = []
+
+        def create():
+            d = types.SimpleNamespace(title="", initialDirectory="", folder=shown or "", showDialog=lambda: result)
+            dialogs.append(d)
+            return d
+        m._ui = types.SimpleNamespace(createFolderDialog=create, messageBox=lambda text: w.dialogs.append(("box", text)))
+        return w, m, dialogs
+
+    def _click(self, m, button, fields):
+        handler = m.SettingsInputChangedHandler()
+        handler.notify(types.SimpleNamespace(input=types.SimpleNamespace(id=button),
+                                             inputs=types.SimpleNamespace(itemById=lambda i: fields.get(i))))
+
+    def test_each_folder_field_has_its_button_right_after_it(self):
+        w, m, _ = self._world()
+        cmd = Cmd()
+        m.SettingsCreatedHandler().notify(types.SimpleNamespace(command=cmd))
+        ids = [a[0] for _name, a in cmd.commandInputs.added]
+        for key in ("PDM_VAULT", "PDM_WORKDIR"):
+            self.assertEqual(ids[ids.index(key) + 1], key + "_pick")
+        buttons = [a for name, a in cmd.commandInputs.added if a[0].endswith("_pick")]
+        self.assertEqual(len(buttons), 2)
+        for a in buttons:
+            self.assertFalse(a[2], "a button, not a tick box")
+        self.assertEqual(len(cmd.inputChanged.handlers), 1)
+        self.assertEqual(w.dialogs, [])
+
+    def test_the_button_puts_the_chosen_folder_into_its_own_field(self):
+        w, m, dialogs = self._world(shown="D:/Vault")
+        fields = {"PDM_VAULT": types.SimpleNamespace(value=""), "PDM_WORKDIR": types.SimpleNamespace(value="C:/typed")}
+        self._click(m, "PDM_VAULT_pick", fields)
+        self.assertEqual(fields["PDM_VAULT"].value, "D:/Vault")
+        self.assertEqual(fields["PDM_WORKDIR"].value, "C:/typed")
+        self.assertEqual(len(dialogs), 1)
+        self.assertIn("vault", dialogs[0].title.lower())
+        self.assertEqual(w.dialogs, [])
+
+    def test_the_folder_window_opens_in_the_folder_the_field_holds(self):
+        w, m, dialogs = self._world(shown="D:/Other")
+        here = tempfile.mkdtemp()
+        fields = {"PDM_WORKDIR": types.SimpleNamespace(value="  " + here + " ")}
+        self._click(m, "PDM_WORKDIR_pick", fields)
+        self.assertEqual(dialogs[0].initialDirectory, here)
+        self.assertIn("working", dialogs[0].title.lower())
+        self.assertEqual(fields["PDM_WORKDIR"].value, "D:/Other")
+
+    def test_a_folder_that_does_not_exist_is_not_given_to_the_window(self):
+        w, m, dialogs = self._world(shown="D:/Other")
+        self._click(m, "PDM_VAULT_pick", {"PDM_VAULT": types.SimpleNamespace(value="Q:/no/such/folder")})
+        self.assertEqual(dialogs[0].initialDirectory, "")
+
+    def test_closing_the_folder_window_leaves_the_field_as_it_was(self):
+        w, m, dialogs = self._world(shown="D:/Vault", result=1)
+        fields = {"PDM_VAULT": types.SimpleNamespace(value="C:/typed")}
+        self._click(m, "PDM_VAULT_pick", fields)
+        self.assertEqual(fields["PDM_VAULT"].value, "C:/typed")
+
+    def test_another_input_opens_no_folder_window(self):
+        w, m, dialogs = self._world(shown="D:/Vault")
+        self._click(m, "ODOO_URL", {"ODOO_URL": types.SimpleNamespace(value="x")})
+        self.assertEqual(dialogs, [])
+
+    def test_without_the_vault_there_are_no_folder_buttons(self):
+        w, m, _ = self._world()
+        m.HAS_VAULT = False
+        cmd = Cmd()
+        m.SettingsCreatedHandler().notify(types.SimpleNamespace(command=cmd))
+        ids = [a[0] for _name, a in cmd.commandInputs.added]
+        self.assertEqual([i for i in ids if i.startswith("PDM_")], [])
 
 
 class Naming(unittest.TestCase):

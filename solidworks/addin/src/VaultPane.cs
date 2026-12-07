@@ -44,8 +44,11 @@ namespace RouteFab.SolidWorks
         readonly ToolTip _tips = new ToolTip();
         VaultList _list = new VaultList();
         Dictionary<string, VaultRow> _rows = new Dictionary<string, VaultRow>();
+        /// <summary>The release of the SolidWorks running ("2016"), as it was when the list was last read; "" = not known.</summary>
+        string _running = "";
         VaultRef _vault;
         string _picturePath = "";
+        string _work = "";
         bool _filling;
         string _pickAfter;                 // what to pick once the tree is read again (a project that was just made)
         TreeNode _dropMark, _hover;        // the project a drag would land in; the row under the mouse
@@ -92,7 +95,7 @@ namespace RouteFab.SolidWorks
             _tips.SetToolTip(_release, "Give the ownership back without a check-in");
             _tips.SetToolTip(_checkin, "Your saved changes of the picked document become its next revision");
             _tips.SetToolTip(_checkinActive, "Put the document open in SolidWorks - and what it is made of - into the vault");
-            _tips.SetToolTip(_revision, "The revision the picture shows");
+            _tips.SetToolTip(_revision, "The revision the picture shows and Open opens. Take ownership offers to go back to it.");
             _tree.ContextMenuStrip = _menu;
             // One click picks one row, as in any tree. Ctrl + click adds a document to what is picked (or takes it out),
             // Shift + click picks every document from the last plain click to this one.
@@ -120,7 +123,7 @@ namespace RouteFab.SolidWorks
             };
             _menu.Opening += (o, e) => FillMenu();
             _find.TextChanged += (o, e) => FillTree();
-            _revision.SelectedIndexChanged += (o, e) => { if (!_filling) ShowPicture(); };
+            _revision.SelectedIndexChanged += (o, e) => { if (!_filling) ShowRevision(); };
             _open.Click += (o, e) => { if (DrawingPicked()) Do(OpenDrawing); else Do(() => OpenItem(false)); };
             _take.Click += (o, e) => Do(() => Take(false));
             _release.Click += (o, e) => Do(Release);
@@ -152,6 +155,7 @@ namespace RouteFab.SolidWorks
         {
             if (disposing && _watch != null) { try { _watch.Dispose(); } catch { } _watch = null; }
             if (disposing && _sealSoon != null) { _sealSoon.Dispose(); _sealSoon = null; }
+            if (disposing && _yearSoon != null) { _yearSoon.Dispose(); _yearSoon = null; }
             base.Dispose(disposing);
         }
 
@@ -335,8 +339,10 @@ namespace RouteFab.SolidWorks
             {
                 var s = Settings.Load();
                 _vault = OpenVault(s);
-                _list = Vault.List(_vault, WorkDir(s), User);
+                _work = WorkDir(s);
+                _list = Vault.List(_vault, _work, User);
                 _rows = _list.Items.ToDictionary(r => r.Key, r => r);
+                _running = RunningYear();
                 if (!_sealedOnce) { _sealedOnce = true; Seal(true); }
                 _head.Text = (_list.Name == "" ? "Vault" : _list.Name) + "  (" + System.Environment.MachineName.ToLowerInvariant() + " / " + User + ")";
                 _tips.SetToolTip(_head, _vault.Dir + "\nWorking folder: " + WorkDir(s) + (_list.Admin ? "\nYou administer this vault." : ""));
@@ -359,8 +365,78 @@ namespace RouteFab.SolidWorks
                 Log.Write("vault window: reading the vault failed: " + ex);
                 if (message == "") { message = "The vault could not be read: " + ex.Message; bad = true; }
             }
+            LearnYears();
             FillTree(picked);
             Say(message, bad);
+        }
+
+        // The release of files the vault was not told about (checked in by a tool that could not ask): SolidWorks is
+        // asked about each file once, a few at a time, so a big vault does not hold the window up. What is found to
+        // be newer than this SolidWorks is then said in the tree. Nothing is written to the vault.
+        readonly Queue<VaultRow> _yearTodo = new Queue<VaultRow>();
+        readonly List<string> _yearNewer = new List<string>();
+        int _yearAsked;
+        Timer _yearSoon;
+        void LearnYears()
+        {
+            _yearTodo.Clear();
+            if (_sw == null || _running == "") return;
+            foreach (var r in _rows.Values)
+            {
+                if (r.CadPath == "" || r.CadYear != "") continue;
+                string year;
+                if (_formatSeen.TryGetValue(r.CadPath, out year)) r.CadYear = year; else _yearTodo.Enqueue(r);
+            }
+            if (_yearTodo.Count == 0) return;
+            if (_yearSoon == null) { _yearSoon = new Timer { Interval = 40 }; _yearSoon.Tick += (o, e) => LearnSomeYears(); }
+            _yearSoon.Start();
+        }
+        void LearnSomeYears()
+        {
+            try
+            {
+                var until = DateTime.UtcNow.AddMilliseconds(30);
+                var told = new List<VaultRow>();
+                bool pickedOne = false;
+                var picked = Picked().Count > 1 ? null : Selected();
+                while (_yearTodo.Count > 0 && DateTime.UtcNow < until)
+                {
+                    var r = _yearTodo.Dequeue();
+                    string year;
+                    if (!_formatSeen.TryGetValue(r.CadPath, out year)) { _formatSeen[r.CadPath] = year = SavedIn(r.CadPath, false); _yearAsked++; }
+                    r.CadYear = year;
+                    if (SwFileVersion.RowNote(year, _running) != "") { told.Add(r); _yearNewer.Add(r.Name + " (" + year + ")"); }
+                    if (r == picked) pickedOne = true;
+                }
+                if (told.Count > 0) MarkNewer(told);
+                if (pickedOne) ShowRevision();
+                if (_yearTodo.Count > 0) return;
+                _yearSoon.Stop();
+                if (_yearAsked > 0) Log.Write("vault window: the vault was not told the release of " + _yearAsked + " file(s): SolidWorks was asked; newer than this SolidWorks " + _running + ": " + (_yearNewer.Count == 0 ? "none" : string.Join(", ", _yearNewer)));
+                _yearAsked = 0;
+                _yearNewer.Clear();
+            }
+            catch (Exception ex)
+            {
+                _yearTodo.Clear();
+                if (_yearSoon != null) _yearSoon.Stop();
+                Log.Write("vault window: asking SolidWorks about the release of the vault's files stopped: " + ex.Message);
+            }
+        }
+        /// <summary>Says in the tree, at every place a document is shown, that it is saved in a newer SolidWorks.</summary>
+        void MarkNewer(List<VaultRow> rows)
+        {
+            var notes = rows.ToDictionary(r => "d:" + r.Key, r => SwFileVersion.RowNote(r.CadYear, _running));
+            var todo = new Stack<TreeNode>(_tree.Nodes.Cast<TreeNode>());
+            while (todo.Count > 0)
+            {
+                var n = todo.Pop();
+                foreach (TreeNode c in n.Nodes) todo.Push(c);
+                string note;
+                if (!notes.TryGetValue(n.Tag as string ?? "", out note) || note == "" || n.Text.EndsWith("[" + note + "]")) continue;
+                n.Text += "   [" + note + "]";
+                n.ToolTipText += "\n" + note + ": Open shows its last revision for this SolidWorks, Take ownership goes back to it.";
+            }
         }
 
         void Say(string text, bool bad)
@@ -383,7 +459,7 @@ namespace RouteFab.SolidWorks
             return r == null ? null : r.Project;
         }
 
-        static string RowText(VaultRow r, double qty)
+        static string RowText(VaultRow r, double qty, string running = "")
         {
             string t = (r.CadFile != "" ? r.CadFile : r.Name) + " <" + r.Label + ">";
             if (qty > 0) t += "   x" + qty.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
@@ -391,6 +467,9 @@ namespace RouteFab.SolidWorks
             if (r.Work == "modified") t += "   changed here";
             else if (r.Work == "outdated") t += "   old copy here";
             else if (r.Work == "busy") t += "   in use";
+            // saved in a newer SolidWorks than the one running: said in the tree, with the release
+            string newer = SwFileVersion.RowNote(r.CadYear, running);
+            if (newer != "") t += "   [" + newer + "]";
             return t;
         }
 
@@ -399,7 +478,8 @@ namespace RouteFab.SolidWorks
             VaultRow r;
             if (!_rows.TryGetValue(key, out r)) return new TreeNode(key + "   (not in the vault, or not open to you)") { ForeColor = SystemColors.GrayText, ImageKey = "none", SelectedImageKey = "none" };
             string icon = VaultUi.IconOf(r);
-            var n = new TreeNode(RowText(r, qty)) { Tag = "d:" + key, ToolTipText = r.Name + (r.Description == "" ? "" : "\n" + r.Description), ImageKey = icon, SelectedImageKey = icon };
+            string newer = SwFileVersion.RowNote(r.CadYear, _running);
+            var n = new TreeNode(RowText(r, qty, _running)) { Tag = "d:" + key, ToolTipText = r.Name + (r.Description == "" ? "" : "\n" + r.Description) + (newer == "" ? "" : "\n" + newer + ": Open shows its last revision for this SolidWorks, Take ownership goes back to it."), ImageKey = icon, SelectedImageKey = icon };
             if (r.Access != "write") n.ForeColor = SystemColors.GrayText;   // yours only to look at
             // the drawing of the document is its first row, with the revision the drawing itself was last changed in
             if (r.DrwFile != "")
@@ -520,7 +600,12 @@ namespace RouteFab.SolidWorks
             _filling = true;
             _revision.Items.Clear();
             if (r != null) foreach (var rev in r.Revisions) _revision.Items.Add(rev.Value + (rev.Key == r.Rev ? "  (latest)" : ""));
-            if (_revision.Items.Count > 0) _revision.SelectedIndex = 0;
+            if (_revision.Items.Count > 0)
+            {
+                int held = HeldRevision(r);
+                int at = held == 0 ? -1 : r.Revisions.FindIndex(x => x.Key == held);
+                _revision.SelectedIndex = at >= 0 ? at : 0;
+            }
             _revision.Enabled = _revision.Items.Count > 1;
             _filling = false;
             if (r == null)
@@ -530,16 +615,65 @@ namespace RouteFab.SolidWorks
             }
             else
             {
-                var facts = new List<string> { KindText.ContainsKey(r.Kind) ? KindText[r.Kind] : r.Kind };
-                if (r.Description != "") facts.Add(r.Description);
-                facts.Add(r.Mine ? "you own it" : r.Owner != "" ? "owned by " + r.Owner : r.Access == "write" ? "nobody owns it" : "read only for you");
-                if (r.Work == "modified") facts.Add("your copy is changed");
-                if (r.Work == "outdated") facts.Add("your copy is older than the vault");
-                if (r.Notes.Count > 0) facts.Add(r.Notes.Count + (r.Notes.Count == 1 ? " note" : " notes"));
-                _facts.Text = string.Join("\n", facts);
+                ShowFacts(r);
             }
             ShowPicture();
             if (r != null && _picturePath == "" && r.CadFile == "" && r.DrwFile == "") _facts.Text += "\nno picture: the vault has no SolidWorks file of it";
+        }
+
+        /// <summary>The description of the picked document. The line about the SolidWorks release is about the
+        /// revision picked in the box.</summary>
+        void ShowFacts(VaultRow r)
+        {
+            var facts = new List<string> { KindText.ContainsKey(r.Kind) ? KindText[r.Kind] : r.Kind };
+            if (r.Description != "") facts.Add(r.Description);
+            facts.Add(r.Mine ? "you own it" : r.Owner != "" ? "owned by " + r.Owner : r.Access == "write" ? "nobody owns it" : "read only for you");
+            if (r.Work == "modified") facts.Add("your copy is changed");
+            int heldRev = r.CadFile == "" ? 0 : Vault.OlderCopyRevision(_work, r.CadFile);
+            int hereRev = heldRev > 0 ? 0 : HeldRevision(r);
+            if (heldRev > 0 && heldRev < r.Rev) facts.Add("the working folder holds " + LabelOf(r, heldRev) + ", opened on purpose: Check in makes it the newest revision again");
+            else if (hereRev > 0) facts.Add("the working folder holds " + LabelOf(r, hereRev) + ": the last revision SolidWorks " + _running + " can open");
+            else if (r.Work == "outdated") facts.Add("your copy is older than the vault");
+            string saved = SavedInFact(r);
+            if (saved != "") facts.Add(saved);
+            if (r.Notes.Count > 0) facts.Add(r.Notes.Count + (r.Notes.Count == 1 ? " note" : " notes"));
+            _facts.Text = string.Join("\n", facts);
+        }
+
+        /// <summary>Another revision was picked in the box: the description and the picture follow.</summary>
+        void ShowRevision()
+        {
+            var r = Picked().Count > 1 ? null : Selected();
+            if (r != null) ShowFacts(r);
+            ShowPicture();
+            if (r != null && _picturePath == "" && r.CadFile == "" && r.DrwFile == "") _facts.Text += "\nno picture: the vault has no SolidWorks file of it";
+        }
+
+        /// <summary>The older revision the working folder holds of a document, when that is what the person sees
+        /// here: they opened it on purpose, or the newest one is saved in a newer SolidWorks than this one and the
+        /// last revision this SolidWorks can open came instead. 0 = the newest - also for a copy that is simply out of
+        /// date: the open brings the newest one.</summary>
+        int HeldRevision(VaultRow r)
+        {
+            if (r == null || r.CadFile == "" || _vault == null) return 0;
+            int chosen = Vault.OlderCopyRevision(_work, r.CadFile);
+            if (chosen > 0) return chosen < r.Rev ? chosen : 0;
+            if (_running == "" || r.Work == "current" || r.Work == "none") return 0;
+            try
+            {
+                var record = Vault.ReadItem(_vault, r.Name);
+                if (record == null || !SwFileVersion.IsNewer(YearAt(_vault, record, Vault.I(record, "rev")), _running)) return 0;
+                int rev = Vault.WorkRevision(_work, r.CadFile);
+                return rev > 0 && rev < r.Rev && rev == RevisionHere(_vault, record, _running) ? rev : 0;
+            }
+            catch (VaultException) { return 0; }
+        }
+
+        /// <summary>The revision picked in the box; the newest one when nothing is picked there.</summary>
+        int PickedRevision(VaultRow r)
+        {
+            if (r == null) return 0;
+            return _revision.SelectedIndex >= 0 && _revision.SelectedIndex < r.Revisions.Count ? r.Revisions[_revision.SelectedIndex].Key : r.Rev;
         }
 
         void ShowPicture()
@@ -838,7 +972,12 @@ namespace RouteFab.SolidWorks
             int options = (int)swOpenDocOptions_e.swOpenDocOptions_Silent | (readOnly ? (int)swOpenDocOptions_e.swOpenDocOptions_ReadOnly : 0);
             int errors = 0, warnings = 0;
             var doc = _sw.OpenDoc6(path, type, options, "", ref errors, ref warnings);
-            if (doc == null) throw new VaultException("SolidWorks could not open " + path + " (error " + errors + ").");
+            if (doc == null)
+            {
+                string why = (errors & (int)swFileLoadError_e.swFutureVersion) != 0 ? ": it is saved in a newer SolidWorks than this one"
+                    : (errors & (int)swFileLoadError_e.swFileWithSameTitleAlreadyOpen) != 0 ? ": a document with this file name is already open - close it first (SolidWorks holds one revision of a file at a time)" : "";
+                throw new VaultException("SolidWorks could not open " + path + why + " (error " + errors + ").");
+            }
             return doc;
         }
 
@@ -855,17 +994,72 @@ namespace RouteFab.SolidWorks
                 return r.Name + " has no SolidWorks file in the vault. Its STEP model is copied to " + step[0].Path + " - open it with File > Open.";
             }
             string asked;
+            // an older revision is picked in the box: that one is opened, to look at
+            int wanted = PickedRevision(r);
+            if (!take && wanted > 0 && wanted < r.Rev) return OpenOlder(vault, s, work, r, wanted);
+            if (take && wanted > 0 && wanted < r.Rev)
+            {
+                var goBack = AskGoBackTo(vault, s, r, wanted);
+                if (goBack == null) return null;
+                if (goBack == true)
+                {
+                    if (!r.Mine) Vault.TakeOwnership(vault, r.Name, User, work);
+                    string inside = BringInside(vault, work, r, RunningYear(), null, null);
+                    var older = Vault.TakeOlderRevision(vault, r.Name, wanted, work, User);
+                    var file = older.FirstOrDefault(c => c.Kind == "cad");
+                    if (file == null) throw new VaultException("\"" + r.Name + "\" had no SolidWorks file at " + LabelOf(r, wanted) + ".");
+                    OpenFile(file.Path, false);
+                    Log.Write("vault window: " + r.Name + " taken and opened, gone back to " + LabelOf(r, wanted) + " (" + string.Join(", ", older.Select(c => c.Kind + " " + c.State)) + ")");
+                    return "Opened " + r.Name + ", revision " + LabelOf(r, wanted) + ": gone back to it. You own it: check it in to make it the newest revision again; " + r.Label + " stays in the vault." + inside;
+                }
+            }
+            _broughtLabel = null;
             var all = Bring(vault, work, r, take, out asked);
             if (all == null) return null;
             var got = all[0];
             OpenFile(got.Path, !got.Writable);
-            Log.Write("vault window: opened " + r.Name + " " + r.Label + " from " + got.Path + (got.Writable ? "" : " read-only") + ", " + Inside(r).Count(i => i.CadFile != "") + " files inside");
-            string text = "Opened " + r.Name + ", revision " + r.Label + ".";
+            // with a SolidWorks older than the newest file it is the last revision this SolidWorks can open that came
+            string label = _broughtLabel ?? r.Label;
+            Log.Write("vault window: opened " + r.Name + " " + label + " from " + got.Path + (got.Writable ? "" : " read-only") + ", " + Inside(r).Count(i => i.CadFile != "") + " files inside");
+            string text = "Opened " + r.Name + ", revision " + label + ".";
             if (asked != "") text += asked;
             else if (got.State == "kept") text += " This is your own unfinished working copy, not the file of the vault.";
             else if (got.State == "replaced") text += " A changed file of that name in the working folder was older than the vault's and was replaced by it.";
             text += got.Writable ? " You own it: check it in when you are done." : " It is a read-only copy: take ownership before you change it.";
             return text;
+        }
+
+        /// <summary>The revision that came instead of the newest one at the last "open" (null = the newest came).</summary>
+        string _broughtLabel;
+
+        /// <summary>Opens an older revision of a document to look at: its files as they were at that revision are put
+        /// into the working folder, read-only - an assembly opened there shows that revision too. The newest
+        /// revision comes back with the next ordinary open. The vault is not touched.</summary>
+        string OpenOlder(VaultRef vault, Settings s, string work, VaultRow r, int rev)
+        {
+            var record = Vault.ReadItem(vault, r.Name);
+            if (record == null) throw new VaultException("\"" + r.Name + "\" is not in the vault.");
+            string label = Vault.LabelAt(record, rev), running = RunningYear();
+            string year = YearAt(vault, record, rev);
+            if (SwFileVersion.IsNewer(year, running))
+            {
+                int last = RevisionHere(vault, record, running);
+                throw new VaultException(label + " of " + r.Name + " is saved in SolidWorks " + year + ": SolidWorks " + running + " cannot open it."
+                    + (last > 0 ? " The last revision it can open is " + Vault.LabelAt(record, last) + "." : ""));
+            }
+            if (Vault.FileAtRevision(vault, record, "cad", rev) == "") throw new VaultException("\"" + r.Name + "\" had no SolidWorks file at " + label + ".");
+            // SolidWorks would go on showing what it has open: the file is replaced under it
+            if (Vault.WorkRevision(work, r.CadFile) != rev)
+                foreach (var path in CopyPaths(s, r))
+                    if (OpenDocOf(path) != null) throw new VaultException("Close " + Path.GetFileName(path) + " in SolidWorks first (and the assemblies that show it): its file in the working folder is replaced by " + label + ".");
+            var own = Vault.ShowOlderRevision(vault, r.Name, rev, work, User, new[] { "cad", "drw" }, true);
+            var cad = own.FirstOrDefault(c => c.Kind == "cad");
+            if (cad == null) throw new VaultException("\"" + r.Name + "\" had no SolidWorks file at " + label + ".");
+            if (cad.State == "kept") throw new VaultException("The working folder holds your changed copy of " + r.CadFile + ": check it in or release it before opening an older revision.");
+            string inside = BringInside(vault, work, r, running, null, null);
+            OpenFile(cad.Path, !cad.Writable);
+            Log.Write("vault window: opened the older revision " + r.Name + " " + label + " from " + cad.Path + (cad.Writable ? "" : " read-only") + " (" + string.Join(", ", own.Select(c => c.Kind + " " + c.State)) + ")");
+            return "Opened " + r.Name + ", revision " + label + " (the newest is " + r.Label + "), in the working folder: assemblies opened there show this revision until the newest is opened again. The vault is not changed. Check in makes this revision the newest again; to change it first, take ownership." + inside;
         }
 
         string OpenDrawing()
@@ -938,10 +1132,25 @@ namespace RouteFab.SolidWorks
             // of its own - the working folder keeps the newest files.
             string running = RunningYear();
             var topRecord = running == "" ? null : Vault.ReadItem(vault, r.Name);
-            if (topRecord != null && SwFileVersion.IsNewer(SwFileVersion.EffectiveYear(topRecord, Vault.I(topRecord, "rev")), running))
+            if (topRecord != null && SwFileVersion.IsNewer(YearAt(vault, topRecord, Vault.I(topRecord, "rev")), running))
             {
-                if (take) throw new VaultException("\"" + r.Name + "\" is saved in a newer SolidWorks than this one (" + running + "). It cannot be taken to change here. Open it instead: the last revision SolidWorks " + running + " can open comes as a read-only copy.");
-                return BringOlderFormat(vault, work, r, running, out asked);
+                if (!take) return BringOlderFormat(vault, work, r, running, out asked);
+                // Taking it with this SolidWorks means going back to the last revision it can open.
+                var back = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                if (AskGoBack(vault, work, new[] { r }, back) == null) return null;
+                if (!back.ContainsKey(r.Name))
+                {
+                    var shown = BringOlderFormat(vault, work, r, running, out asked);
+                    asked += " Not taken.";
+                    return shown;
+                }
+                if (!r.Mine) Vault.TakeOwnership(vault, r.Name, User, work);
+                asked += BringInside(vault, work, r, running, null, null);
+                var older = Vault.TakeOlderRevision(vault, r.Name, back[r.Name], work, User);
+                asked += " Gone back to " + Vault.LabelAt(topRecord, back[r.Name]) + ", the last revision SolidWorks " + running + " can open: check it in to make it the newest revision again. "
+                    + Vault.LabelAt(topRecord, Vault.I(topRecord, "rev")) + " stays in the vault.";
+                Log.Write("vault window: " + r.Name + " taken with SolidWorks " + running + ": gone back to " + Vault.LabelAt(topRecord, back[r.Name]) + " (" + string.Join(", ", older.Select(c => c.Kind + " " + c.State)) + ")");
+                return older;
             }
             List<string> keep = null, replace = null;
             using (var dlg = MakeNewerDialog(vault, work, r))
@@ -962,29 +1171,59 @@ namespace RouteFab.SolidWorks
             // The document opens here, but a part inside it may already be saved in a newer SolidWorks (it was changed
             // there for another assembly). That part comes as its newest revision this SolidWorks can open, read-only;
             // the document and the rest are worked on as always.
+            asked += BringInside(vault, work, r, running, keep, replace);
+            return Vault.Checkout(vault, r.Name, work, User, new[] { "cad", "drw" }, null, keep, replace);
+        }
+
+        /// <summary>The SolidWorks files inside a document come to the working folder with it. A part already saved in
+        /// a newer SolidWorks than the one running comes as its newest revision this SolidWorks can open, read-only.</summary>
+        /// <returns>what to tell the person about such parts ("" = nothing)</returns>
+        string BringInside(VaultRef vault, string work, VaultRow r, string running, List<string> keep, List<string> replace)
+        {
+            string said = "";
             var frozen = new List<string>();
             var gone = new List<string>();
+            var stuck = new List<string>();
+            var chosen = new List<string>();
             foreach (var inner in Inside(r))
             {
                 if (inner.CadFile == "") continue;
-                var rec = running == "" ? null : Vault.ReadItem(vault, inner.Name);
-                if (rec != null && SwFileVersion.IsNewer(SwFileVersion.EffectiveYear(rec, Vault.I(rec, "rev")), running))
+                var rec = Vault.ReadItem(vault, inner.Name);
+                if (rec == null) continue;
+                // A part that is open in SolidWorks stays the revision that is open: SolidWorks shows the open document
+                // in the assembly, and its file is not replaced under it. A part that is not open comes as the newest
+                // revision - or, when that is saved in a newer SolidWorks, as the last one this SolidWorks can open.
+                string copy = Path.Combine(work, inner.CadFile);
+                bool open = File.Exists(copy) && OpenDocOf(copy) != null;
+                int at = open ? Vault.WorkRevision(work, inner.CadFile) : 0;
+                if (open && (at <= 0 || at >= Vault.I(rec, "rev") || inner.Work == "current")) continue;   // open as the newest, or as the person's own work
+                string why;
+                int rev = SwFileVersion.InsideRevision(rec, at, running, Asker(vault, rec), out why);
+                if (why == "chosen") { chosen.Add(inner.Name + " " + Vault.LabelAt(rec, rev)); continue; }
+                if (open) continue;
+                if (why == "release")
                 {
-                    int rev = SwFileVersion.RevisionFor(rec, running);
                     if (rev == 0) { gone.Add(inner.Name); continue; }
-                    Vault.CopyAtRevision(vault, inner.Name, rev, work, User, new[] { "cad" });
-                    frozen.Add(inner.Name + " " + Vault.LabelAt(rec, rev));
+                    // a copy that is nobody's work gives way; changed work the vault does not have stays, and it is said
+                    var put = Vault.ShowOlderRevision(vault, inner.Name, rev, work, User, new[] { "cad" });
+                    if (put.Any(c => c.State == "kept")) stuck.Add(inner.Name); else frozen.Add(inner.Name + " " + Vault.LabelAt(rec, rev));
                     continue;
                 }
                 Vault.Checkout(vault, inner.Name, work, User, new[] { "cad" }, null, keep, replace);
             }
-            if (frozen.Count + gone.Count > 0)
+            if (chosen.Count > 0)
             {
-                Log.Write("vault window: open of " + r.Name + " with SolidWorks " + running + ": parts saved in a newer SolidWorks came as their last revision for this one: " + (frozen.Count == 0 ? "none" : string.Join(", ", frozen)) + "; none for this release: " + (gone.Count == 0 ? "none" : string.Join(", ", gone)));
-                if (frozen.Count > 0) asked += " Saved in a newer SolidWorks and taken as the last revision SolidWorks " + running + " can open (read-only): " + Some(frozen) + ".";
-                if (gone.Count > 0) asked += " Not there for SolidWorks " + running + " (made in a newer SolidWorks): " + Some(gone) + ".";
+                Log.Write("vault window: open of " + r.Name + ": parts open in SolidWorks as an older revision, left as they are: " + string.Join(", ", chosen));
+                said += " Open in SolidWorks as an older revision and left as it is: " + Some(chosen) + " (close it and open the assembly again to have the newest).";
             }
-            return Vault.Checkout(vault, r.Name, work, User, new[] { "cad", "drw" }, null, keep, replace);
+            if (frozen.Count + gone.Count + stuck.Count > 0)
+            {
+                Log.Write("vault window: open of " + r.Name + " with SolidWorks " + running + ": parts saved in a newer SolidWorks came as their last revision for this one: " + (frozen.Count == 0 ? "none" : string.Join(", ", frozen)) + "; none for this release: " + (gone.Count == 0 ? "none" : string.Join(", ", gone)) + "; changed copies of a newer SolidWorks left as they are: " + (stuck.Count == 0 ? "none" : string.Join(", ", stuck)));
+                if (stuck.Count > 0) said += " A changed copy in the working folder is saved in a newer SolidWorks and was left as it is - SolidWorks " + running + " cannot show it: " + Some(stuck) + ".";
+                if (frozen.Count > 0) said += " Saved in a newer SolidWorks and taken as the last revision SolidWorks " + running + " can open (read-only): " + Some(frozen) + ".";
+                if (gone.Count > 0) said += " Not there for SolidWorks " + running + " (made in a newer SolidWorks): " + Some(gone) + ".";
+            }
+            return said;
         }
 
         /// <summary>The same thing done to several documents: each that is refused is named, the rest is done.
@@ -1014,8 +1253,11 @@ namespace RouteFab.SolidWorks
                 var free = many.Where(m => m.Owner == "" && m.Access == "write").ToList();
                 var leaveMany = AskAboutOlderUsers(vault2, free);
                 if (leaveMany == null) return null;
-                free = free.Where(m => !leaveMany.Contains(m.Name)).ToList();
-                try { return ForEach(free, m => Vault.TakeOwnership(vault2, m.Name, User, WorkDir(s2)), "{0} document{1} taken: yours to change now." + (free.Count < many.Count ? " " + (many.Count - free.Count) + " left as they were (owned already, or read only for you)." : "")); }
+                var backMany = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                var notBack = AskGoBack(vault2, WorkDir(s2), free, backMany);
+                if (notBack == null) return null;
+                free = free.Where(m => !leaveMany.Contains(m.Name) && !notBack.Contains(m.Name)).ToList();
+                try { return ForEach(free, m => { Vault.TakeOwnership(vault2, m.Name, User, WorkDir(s2)); if (backMany.ContainsKey(m.Name)) Vault.TakeOlderRevision(vault2, m.Name, backMany[m.Name], WorkDir(s2), User); }, "{0} document{1} taken: yours to change now." + (backMany.Count > 0 ? " Gone back to the last revision this SolidWorks can open: " + Some(backMany.Keys.ToList()) + " - check in to make it the newest again." : "") + (free.Count < many.Count ? " " + (many.Count - free.Count) + " left as they were (owned already, or read only for you)." : "")); }
                 finally { SetOpenDocsReadOnly(s2, free, false); }
             }
             var r = MustBePicked();
@@ -1027,22 +1269,42 @@ namespace RouteFab.SolidWorks
             var leave = AskAboutOlderUsers(vault, wanted.Where(w => !w.Mine));
             if (leave == null) return null;
             if (leave.Contains(r.Name)) return r.Name + " is left as it is: nothing was taken.";
+            var back = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            // an older revision is picked in the box: the person may want to go on from that one
+            int from = PickedRevision(r);
+            bool? goBack = from > 0 && from < r.Rev ? AskGoBackTo(vault, s, r, from) : false;
+            if (goBack == null) return null;
+            var stay = AskGoBack(vault, work, goBack == true ? wanted.Where(w => w != r) : wanted, back);
+            if (stay == null) return null;
+            if (stay.Contains(r.Name)) return r.Name + " is left as it is: nothing was taken.";
+            if (goBack == true) back[r.Name] = from;
             Vault.TakeOwnership(vault, r.Name, User, work);
+            if (goBack != true && !back.ContainsKey(r.Name) && r.CadFile != "" && HeldRevision(r) > 0) Vault.Checkout(vault, r.Name, work, User, new[] { "cad", "drw" });
+            if (back.ContainsKey(r.Name)) Vault.TakeOlderRevision(vault, r.Name, back[r.Name], work, User);
             var mine = new List<VaultRow> { r };
             string text = r.Name + " is yours to change now.";
+            if (goBack == true) text += " Gone back to " + LabelOf(r, from) + ": check it in to make it the newest revision again; " + r.Label + " stays in the vault.";
             if (deep)
             {
                 var refused = new List<string>();
                 foreach (var inner in Inside(r))
                 {
                     if (leave.Contains(inner.Name)) continue;   // also used by an assembly of an older SolidWorks: the person left it as it is
-                    try { Vault.TakeOwnership(vault, inner.Name, User, work); mine.Add(inner); }
+                    if (stay.Contains(inner.Name)) continue;    // saved in a newer SolidWorks: the person did not go back for it
+                    try
+                    {
+                        if (!inner.Mine) Vault.TakeOwnership(vault, inner.Name, User, work);
+                        if (back.ContainsKey(inner.Name)) Vault.TakeOlderRevision(vault, inner.Name, back[inner.Name], work, User);
+                        mine.Add(inner);
+                    }
                     catch (VaultException) { refused.Add(inner.Name); }
                 }
                 text += " With it, " + (mine.Count - 1) + " document" + (mine.Count == 2 ? "" : "s") + " inside.";
                 if (leave.Count > 0) text += " Left in the older SolidWorks format (used by other assemblies): " + Some(leave.ToList()) + ".";
+                if (stay.Count > 0) text += " Saved in a newer SolidWorks and left as they are: " + Some(stay.ToList()) + ".";
                 if (refused.Count > 0) text += " Not taken (owned by someone else, or not yours to change): " + string.Join(", ", refused.Take(6)) + (refused.Count > 6 ? " and " + (refused.Count - 6) + " more" : "") + ".";
             }
+            if (back.Count > 0) text += " Gone back to the last revision this SolidWorks can open: " + Some(back.Keys.ToList()) + " - check in to make it the newest again; the newer revision stays in the vault.";
             SetOpenDocsReadOnly(s, mine, false);
             return text;
         }
@@ -1322,7 +1584,11 @@ namespace RouteFab.SolidWorks
         /// asked about the vault's own file of that revision (once for a file). Nothing is written.</summary>
         Func<int, string> ReleaseAsker(VaultRef vault, VaultRow r)
         {
-            var record = Vault.ReadItem(vault, r.Name);
+            return Asker(vault, Vault.ReadItem(vault, r.Name));
+        }
+        /// <summary>Asks SolidWorks about the file a document had at a revision (once for a file).</summary>
+        Func<int, string> Asker(VaultRef vault, Dictionary<string, object> record)
+        {
             return rev =>
             {
                 string path = Vault.FileAtRevision(vault, record, "cad", rev);
@@ -1357,13 +1623,18 @@ namespace RouteFab.SolidWorks
             {
                 var state = Vault.WorkState(vault, row.Name, work);
                 var sent = Vault.SentExports(vault, work, row.Name);
-                bool changed = state.ContainsValue("modified") || sent.Count > 0;
                 var record = Vault.ReadItem(vault, row.Name);
+                int backTo = row.CadFile != "" && Vault.CopyStand(vault, row.Name, "cad", work) == "older" ? Vault.OlderCopyRevision(work, row.CadFile) : 0;
+                bool changed = state.ContainsValue("modified") || sent.Count > 0 || backTo > 0;
+                // which SolidWorks the changed working copy is saved in goes into the vault with the revision
+                string cadState;
+                string savedIn = backTo > 0 || (state.TryGetValue("cad", out cadState) && cadState == "modified") ? SavedIn(CopyPath(s, row)) : "";
                 docs.Add(new VaultCheckInDoc
                 {
                     Name = row.Name, CadPath = CopyPath(s, row), IsAssembly = row.Kind == "assembly", Revision = row.Label,
                     State = changed ? "changed" : "release",
-                    Says = changed ? "next revision " + Vault.NextLabel(record, false) + SentSaid(sent) : "no changes - only the ownership is given back",
+                    Says = changed ? (backTo > 0 ? "goes back to " + Vault.LabelAt(record, backTo) + ": " : "") + "next revision " + Vault.NextLabel(record, false) + (backTo > 0 ? "; " + row.Label + " stays in the vault" : "") + SentSaid(sent) + (savedIn == "" ? "" : "; SolidWorks " + savedIn) : "no changes - only the ownership is given back",
+                    CadVersion = savedIn,
                 });
             }
             using (var dlg = new VaultCheckInDialog(r.Name, docs, _list.Projects, r.Project))
@@ -1429,7 +1700,7 @@ namespace RouteFab.SolidWorks
                         if (d.DrawingPath != "") files["drw"] = d.DrawingPath;
                     }
                     var result = Vault.CheckinWorkWithSent(vault, d.Name, work, User, dlg.Note, dlg.Keep, files, d.Entry != null && d.IsAssembly ? d.Entry.Children : null, dlg.Major, take, left,
-                        cadVersion: d.Entry != null ? d.Entry.CadVersion : null);
+                        cadVersion: d.Entry != null ? d.Entry.CadVersion : d.CadVersion == "" ? null : d.CadVersion);
                     if (result.Value.Count > 0) done.Add(d.Name + " -> " + Vault.LabelAt(Vault.ReadItem(vault, d.Name), result.Key)); else released++;
                 }
                 catch (VaultException ex) { problems.Add(d.Name + ": " + ex.Message); }
@@ -1574,14 +1845,13 @@ namespace RouteFab.SolidWorks
         /// SolidWorks is asked about the file (once for a file).</summary>
         string FormatOf(VaultRef vault, Dictionary<string, object> record)
         {
-            if (record == null) return "";
-            string year = SwFileVersion.EffectiveYear(record, Vault.I(record, "rev"));
-            if (year != "") return year;
-            string path = Vault.FilePath(vault, record, "cad");
-            if (string.IsNullOrEmpty(path)) return "";
-            if (!_formatSeen.TryGetValue(path, out year)) _formatSeen[path] = year = SavedIn(path);
-            return year;
+            return record == null ? "" : YearAt(vault, record, Vault.I(record, "rev"));
         }
+        /// <summary>The release the SolidWorks file of a document is saved in at a revision: what the vault recorded,
+        /// else SolidWorks is asked about the file of that revision.</summary>
+        string YearAt(VaultRef vault, Dictionary<string, object> record, int rev) { return SwFileVersion.YearAt(record, rev, Asker(vault, record)); }
+        /// <summary>The newest revision of a document that the SolidWorks running can open (0 = none).</summary>
+        int RevisionHere(VaultRef vault, Dictionary<string, object> record, string running) { return SwFileVersion.RevisionFor(record, running, Asker(vault, record)); }
 
         /// <summary>Before documents are taken to be changed with a SolidWorks newer than their files: some of them may
         /// also be parts of assemblies still saved in the older SolidWorks. Saved here, they could no longer be opened
@@ -1619,44 +1889,149 @@ namespace RouteFab.SolidWorks
             return leave;
         }
 
-        /// <summary>The folder for revisions opened with an older SolidWorks: beside the working copies, never among them.</summary>
-        internal static string OlderFormatDir(string work, string year) { return Path.Combine(work, "SolidWorks " + year); }
+        static string LabelOf(VaultRow r, int rev)
+        {
+            foreach (var p in r.Revisions) if (p.Key == rev) return p.Value;
+            return "revision " + rev;
+        }
 
-        /// <summary>The "open" for a SolidWorks older than the files: for the document and everything inside it the
-        /// newest revision this SolidWorks can open is copied, read-only, into a folder of its own. The working folder
-        /// and the vault are not touched.</summary>
+        /// <summary>An older revision is picked in the box and the document is being taken: going on from that
+        /// revision is offered. It becomes the working copy; checked in, it is the newest revision, and the revisions
+        /// made after it stay in the vault.</summary>
+        /// <returns>true = go back to it, false = take the newest as always, null = the person cancelled</returns>
+        bool? AskGoBackTo(VaultRef vault, Settings s, VaultRow r, int rev)
+        {
+            var record = r.CadFile == "" ? null : Vault.ReadItem(vault, r.Name);
+            if (record == null) return false;
+            string label = Vault.LabelAt(record, rev), running = RunningYear();
+            // the newest file cannot be opened by this SolidWorks and the picked revision is the last one it can open:
+            // that is the question asked for every such document, it is not asked twice
+            if (SwFileVersion.IsNewer(YearAt(vault, record, Vault.I(record, "rev")), running) && rev == RevisionHere(vault, record, running)) return false;
+            if (Vault.FileAtRevision(vault, record, "cad", rev) == "") throw new VaultException("\"" + r.Name + "\" had no SolidWorks file at " + label + ".");
+            if (Vault.OlderCopyRevision(WorkDir(s), r.CadFile) == rev)
+            {
+                Log.Write("vault window: taking " + r.Name + ": the working folder holds " + label + ", opened on purpose - taken as it is");
+                return true;
+            }
+            var answer = MessageBox.Show(Owner,
+                label + " of " + r.Name + " is picked; the newest revision is " + r.Label + "."
+                + "\n\nYes - go back to " + label + ": it becomes your working copy. Checked in, it is the newest revision (" + Vault.NextLabel(record, false) + "). What was changed after " + label + " is not in it - that stays in the vault as earlier revisions."
+                + "\nNo - take the newest revision, " + r.Label + ", as always."
+                + "\nCancel - do nothing.",
+                "Go back to an older revision", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            Log.Write("vault window: taking " + r.Name + " with " + label + " picked (the newest is " + r.Label + "): the person chose " + answer);
+            if (answer == DialogResult.Cancel) return null;
+            if (answer != DialogResult.Yes) return false;
+            string year = YearAt(vault, record, rev);
+            if (SwFileVersion.IsNewer(year, running)) throw new VaultException(label + " of " + r.Name + " is saved in SolidWorks " + year + ": SolidWorks " + running + " cannot open it.");
+            foreach (var path in CopyPaths(s, r))
+                if (OpenDocOf(path) != null) throw new VaultException("Close " + Path.GetFileName(path) + " in SolidWorks first: going back replaces the file it is opened from.");
+            return true;
+        }
+
+        /// <summary>The line of the description: which SolidWorks the newest file is saved in; when that is newer than
+        /// the one running, also which revision this SolidWorks gets.</summary>
+        string SavedInFact(VaultRow r)
+        {
+            if (r.CadFile == "" || _vault == null) return "";
+            try
+            {
+                var record = Vault.ReadItem(_vault, r.Name);
+                if (record == null) return "";
+                int newest = Vault.I(record, "rev"), rev = PickedRevision(r);
+                if (rev <= 0 || rev > newest) rev = newest;
+                string year = YearAt(_vault, record, rev);
+                if (rev == newest && r.CadYear == "") r.CadYear = year;
+                if (year == "") return "";
+                bool newer = SwFileVersion.IsNewer(year, _running);
+                // an older revision is picked in the box: the line is about that one
+                if (rev != newest)
+                {
+                    string line = Vault.LabelAt(record, rev) + ": saved in SolidWorks " + year + (newer ? " - newer than this SolidWorks " + _running : "");
+                    string top = YearAt(_vault, record, newest);
+                    if (SwFileVersion.IsNewer(top, _running)) line += "\nthe newest, " + Vault.LabelAt(record, newest) + ", is saved in SolidWorks " + top + ": this SolidWorks cannot open it";
+                    return line;
+                }
+                string fact = "saved in SolidWorks " + year;
+                if (!newer) return fact;
+                fact += " - newer than this SolidWorks " + _running;
+                int last = RevisionHere(_vault, record, _running);
+                fact += last == 0 ? "\nno revision SolidWorks " + _running + " can open"
+                    : "\nlast revision for SolidWorks " + _running + ": " + Vault.LabelAt(record, last) + "\nOpen shows it; Take ownership goes back to it";
+                return fact;
+            }
+            catch (VaultException) { return ""; }
+        }
+
+        /// <summary>Before documents are taken with a SolidWorks older than their files: such a file cannot be opened
+        /// here. Taking it means going back - the last revision this SolidWorks can open becomes the working copy and,
+        /// checked in, the newest revision again; what was done in the newer SolidWorks stays in the vault as an
+        /// earlier revision. The person is told which documents and decides. A document already gone back to and
+        /// being worked on is not asked about again.</summary>
+        /// <param name="back">filled with the documents to go back for: name and the revision to go back to</param>
+        /// <returns>the names to leave as they are (not taken); null = the person cancelled, nothing is taken</returns>
+        HashSet<string> AskGoBack(VaultRef vault, string work, IEnumerable<VaultRow> taking, Dictionary<string, int> back)
+        {
+            var leave = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string running = RunningYear();
+            if (running == "") return leave;
+            var found = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var lines = new List<string>();
+            var none = new List<string>();
+            foreach (var row in taking.Where(t => t.CadFile != ""))
+            {
+                var record = Vault.ReadItem(vault, row.Name);
+                if (record == null) continue;
+                int newest = Vault.I(record, "rev");
+                string year = YearAt(vault, record, newest);
+                if (!SwFileVersion.IsNewer(year, running)) continue;
+                int rev = RevisionHere(vault, record, running);
+                if (rev == 0) { none.Add(row.Name); leave.Add(row.Name); continue; }
+                string copy = Path.Combine(work, row.CadFile);
+                if (row.Mine && Vault.WorkRevision(work, row.CadFile) == rev && File.Exists(copy) && (File.GetAttributes(copy) & FileAttributes.ReadOnly) == 0) { back[row.Name] = rev; continue; }
+                found[row.Name] = rev;
+                string was = YearAt(vault, record, rev);
+                lines.Add(row.Name + "   " + Vault.LabelAt(record, newest) + " (SolidWorks " + year + ")  ->  " + Vault.LabelAt(record, rev) + (was == "" ? "" : " (SolidWorks " + was + ")"));
+            }
+            if (none.Count > 0) Log.Write("vault window: taking with SolidWorks " + running + ": no revision for this release, left as they are: " + string.Join(", ", none));
+            if (found.Count == 0) return leave;
+            Log.Write("vault window: taking with SolidWorks " + running + ": saved in a newer SolidWorks: " + string.Join("; ", lines));
+            var answer = MessageBox.Show(Owner,
+                (found.Count == 1 ? "This document is" : "These " + found.Count + " documents are") + " saved in a newer SolidWorks than this one (" + running + "):\n\n" + string.Join("\n", lines.Take(12)) + (lines.Count > 12 ? "\n... and " + (lines.Count - 12) + " more" : "")
+                + "\n\nYes - go back: the last revision SolidWorks " + running + " can open becomes your working copy. Checked in, it is the newest revision again. What was changed in the newer SolidWorks is not in it - that stays in the vault as an earlier revision."
+                + "\nNo - leave " + (found.Count == 1 ? "it" : "them") + " as " + (found.Count == 1 ? "it is" : "they are") + " (not taken)."
+                + "\nCancel - do nothing.",
+                "Saved in a newer SolidWorks", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Cancel) return null;
+            foreach (var f in found) { if (answer == DialogResult.Yes) back[f.Key] = f.Value; else leave.Add(f.Key); }
+            Log.Write("vault window: taking with SolidWorks " + running + ": the person chose " + answer + (answer == DialogResult.Yes ? "; going back: " + string.Join(", ", found.Keys) : "; left as they are: " + string.Join(", ", found.Keys)));
+            return leave;
+        }
+
+        /// <summary>The "open" for a SolidWorks older than the document's newest file: the newest revision this
+        /// SolidWorks can open is put into the working folder, read-only, and what is inside the document comes the
+        /// same way. The vault is not touched.</summary>
         List<VaultCopy> BringOlderFormat(VaultRef vault, string work, VaultRow r, string year, out string said)
         {
-            string folder = OlderFormatDir(work, year);
-            var own = new List<VaultCopy>();
-            var older = new List<string>();
-            var none = new List<string>();
-            var kept = new List<string>();
-            foreach (var name in WithInside(r))
-            {
-                var record = Vault.ReadItem(vault, name);
-                if (record == null) continue;
-                bool top = string.Equals(name, r.Name, StringComparison.OrdinalIgnoreCase);
-                int rev = SwFileVersion.RevisionFor(record, year);
-                if (rev == 0) { none.Add(name); continue; }
-                var copies = Vault.CopyAtRevision(vault, name, rev, folder, User, top ? new[] { "cad", "drw" } : new[] { "cad" });
-                kept.AddRange(copies.Where(c => c.State == "kept").Select(c => Path.GetFileName(c.Path)));
-                if (top) own.AddRange(copies);
-                if (rev < Vault.I(record, "rev")) older.Add(name + " " + Vault.LabelAt(record, rev));
-            }
-            if (!own.Any(c => c.Kind == "cad"))
-                throw new VaultException("\"" + r.Name + "\" has no revision that SolidWorks " + year + " can open: it was first saved in a newer SolidWorks.");
-            Log.Write("vault window: open of " + r.Name + " with SolidWorks " + year + ": older revisions taken into " + folder + ": " + (older.Count == 0 ? "none" : string.Join(", ", older)) + "; not there for this release: " + (none.Count == 0 ? "none" : string.Join(", ", none)));
-            said = " The vault holds a newer SolidWorks format; the last revision SolidWorks " + year + " can open was taken into " + folder + " (read-only, the vault is not changed)."
-                + (older.Count > 0 ? " Older revisions: " + Some(older) + "." : "")
-                + (none.Count > 0 ? " Not there for SolidWorks " + year + " (made later): " + Some(none) + "." : "")
-                + (kept.Count > 0 ? " Changed copies left as they are: " + Some(kept) + "." : "");
-            return own;
+            var record = Vault.ReadItem(vault, r.Name);
+            int rev = record == null ? 0 : RevisionHere(vault, record, year);
+            if (rev == 0) throw new VaultException("\"" + r.Name + "\" has no revision that SolidWorks " + year + " can open: it was first saved in a newer SolidWorks.");
+            string label = Vault.LabelAt(record, rev);
+            var own = Vault.ShowOlderRevision(vault, r.Name, rev, work, User, new[] { "cad", "drw" }, true);
+            var cad = own.FirstOrDefault(c => c.Kind == "cad");
+            if (cad == null) throw new VaultException("\"" + r.Name + "\" has no revision that SolidWorks " + year + " can open: it was first saved in a newer SolidWorks.");
+            if (cad.State == "kept") throw new VaultException("The working folder holds a changed copy of " + r.CadFile + " saved in a newer SolidWorks: SolidWorks " + year + " cannot open it. Check it in or release it with the newer SolidWorks first.");
+            _broughtLabel = label;
+            Log.Write("vault window: open of " + r.Name + " with SolidWorks " + year + ": the newest file is of a newer SolidWorks; " + label + " put into the working folder (" + string.Join(", ", own.Select(c => c.Kind + " " + c.State)) + ")");
+            said = " The newest revision, " + r.Label + ", is saved in a newer SolidWorks: " + label + ", the last one SolidWorks " + year + " can open, is in the working folder instead (read-only, the vault is not changed)."
+                + BringInside(vault, work, r, year, null, null);
+            // the copy of the document itself first, as the callers expect
+            return own.OrderBy(c => c.Kind == "cad" ? 0 : 1).ToList();
         }
 
         /// <summary>The SolidWorks release a file on the disk is saved in ("2016"); "" when SolidWorks cannot tell.
         /// What SolidWorks answered goes into the log, so an unexpected form of the answer can be seen there.</summary>
-        string SavedIn(string path)
+        string SavedIn(string path, bool say = true)
         {
             if (_sw == null || string.IsNullOrEmpty(path) || !File.Exists(path)) return "";
             try
@@ -1664,7 +2039,7 @@ namespace RouteFab.SolidWorks
                 var answer = _sw.VersionHistory(path) as System.Collections.IEnumerable;
                 var list = answer == null ? new List<string>() : answer.Cast<object>().Select(o => Convert.ToString(o)).ToList();
                 string year = SwFileVersion.YearOf(list);
-                Log.Write("vault: " + Path.GetFileName(path) + " is saved in SolidWorks " + (year == "" ? "(not understood)" : year) + "; version history ends with: " + string.Join(" | ", list.Skip(Math.Max(0, list.Count - 3))));
+                if (say || year == "") Log.Write("vault: " + Path.GetFileName(path) + " is saved in SolidWorks " + (year == "" ? "(not understood)" : year) + "; version history ends with: " + string.Join(" | ", list.Skip(Math.Max(0, list.Count - 3))));
                 return year;
             }
             catch (Exception ex) { Log.Write("vault: the version history of " + Path.GetFileName(path) + " could not be read: " + ex.Message); return ""; }
@@ -1725,6 +2100,7 @@ namespace RouteFab.SolidWorks
                 if (drawing != "") entry.Files["drw"] = drawing;
                 if (isAsm) foreach (var k in kids[id]) entry.Children.Add(new KeyValuePair<string, double>(nameOf[k.Key], k.Value));
                 var doc = new VaultCheckInDoc { Name = name, CadPath = cad, DrawingPath = drawing, IsAssembly = isAsm, Entry = entry };
+                bool chosenOlder = false;
                 var record = Vault.ReadItem(vault, name);
                 var sent = Vault.SentExports(vault, work, name);
                 if (record == null) { doc.State = "new"; doc.Says = (cad == "" ? "new (a library part, no file of its own)" : "new - goes into the vault as A-01" + (drawing != "" ? ", with its drawing" : "")) + SentSaid(sent); }
@@ -1741,25 +2117,42 @@ namespace RouteFab.SolidWorks
                     else if (sameCad && sameDrawing && sameKids && sent.Count == 0) { doc.State = owner == User ? "release" : "same"; doc.Says = owner == User ? "no changes - only the ownership is given back" : "no changes"; }
                     else if (!Vault.AccessOf(vault, User, Vault.S(record, "project")).CanWrite) { doc.State = "denied"; doc.Says = "changed, but you may not write to its project"; }
                     else { doc.State = "changed"; doc.Says = "next revision " + Vault.NextLabel(record, false) + SentSaid(sent) + (owner == "" ? " (ownership is taken for you)" : ""); }
+                    // the open file is the copy of the working folder, and that copy is of an older revision
+                    if (doc.State == "changed" && cad != "" && string.Equals(Path.GetFullPath(cad), Path.GetFullPath(Path.Combine(work, Path.GetFileName(cad))), StringComparison.OrdinalIgnoreCase))
+                    {
+                        string stand = Vault.CopyStand(vault, name, "cad", work);
+                        if (stand == "older")
+                        {
+                            chosenOlder = true;
+                            doc.Says = "goes back to " + Vault.LabelAt(record, Vault.OlderCopyRevision(work, Path.GetFileName(cad))) + ": next revision " + Vault.NextLabel(record, false) + "; " + doc.Revision + " stays in the vault" + SentSaid(sent) + (owner == "" ? " (ownership is taken for you)" : "");
+                        }
+                        else if (stand == "stale")
+                        {
+                            doc.State = "denied";
+                            doc.Says = "this copy is of an older revision than the vault holds (" + doc.Revision + ") and was not opened as one - left as it is. To make it the newest again, open that revision from the vault first.";
+                        }
+                    }
                 }
                 // Which SolidWorks release the file is saved in - kept with the revision. Asked only for documents that go
                 // into the vault now; a file the vault already has keeps the release recorded for it.
                 if (cad != "" && (doc.State == "new" || doc.State == "changed"))
                 {
-                    var before = record != null && record.ContainsKey("source") ? Vault.D(record["source"]) : null;
-                    string had = before == null ? "" : SwFileVersion.Year(Vault.S(before, "cadVersion"));   // only a release year: older tools wrote the number of the program there
+                    string had = record == null ? "" : YearAt(vault, record, Vault.I(record, "rev"));   // what the vault recorded; when it was not told, its file is asked
                     string year = record != null && had != "" && Vault.HasSameFile(record, "cad", cad) ? had : SavedIn(cad);
-                    if (record != null && SwFileVersion.IsNewer(had, year))
+                    bool goesBack = record != null && SwFileVersion.IsNewer(had, year);
+                    if (goesBack && !SwFileVersion.OlderFileGoesIn(had, year, chosenOlder || Vault.OwnerOf(vault, name) == User))
                     {
-                        // an older revision opened with an older SolidWorks is not work to check in: it would put the old file over the newer one
+                        // an older revision nobody took to go back to is not work to check in: it would put the old file over the newer one
                         doc.State = "denied";
-                        doc.Says = "the vault holds it in SolidWorks " + had + "; this file is SolidWorks " + year + " (an older revision) - left as it is";
+                        doc.Says = "the vault holds it in SolidWorks " + had + "; this file is SolidWorks " + year + " (an older revision) - left as it is. To go back to it, take ownership first.";
                     }
                     else if (year != "")
                     {
                         entry.CadVersion = year;
                         entry.Source["cadVersion"] = year;
-                        doc.Says += "; SolidWorks " + year + (had != "" && had != year ? " (the vault has SolidWorks " + had + ")" : "");
+                        doc.Says += goesBack
+                            ? "; SolidWorks " + year + " - goes back from SolidWorks " + had + " (" + doc.Revision + " stays in the vault)"
+                            : "; SolidWorks " + year + (had != "" && had != year ? " (the vault has SolidWorks " + had + ")" : "");
                     }
                 }
                 docs.Add(doc);

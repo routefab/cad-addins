@@ -16,7 +16,7 @@ namespace RouteFab.SolidWorks
     {
         /// Version of the installer this build ships in. MUST match AppVersion in installer/RouteFab-Setup.iss
         /// (checked by scripts/addins-version-check.mjs).
-        public const string SuiteVersion = "1.17.1";
+        public const string SuiteVersion = "1.18.5";
 
         const string ReleasesPage = "https://github.com/routefab/cad-addins/releases/latest";
         /// Download links taken from the server's answer: only of this repository, under its address now or before it
