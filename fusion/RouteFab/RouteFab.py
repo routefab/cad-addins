@@ -87,7 +87,7 @@ SETTINGS_PATH = os.path.join(own_folder(os.environ.get("APPDATA", os.path.expand
 # ---- "a newer version is available" check (same rules as the SolidWorks add-in, UpdateCheck.cs) ----
 # Version of the installer this file ships in. MUST match AppVersion in installer/RouteFab-Setup.iss
 # (checked by scripts/addins-version-check.mjs).
-SUITE_VERSION = "1.18.5"
+SUITE_VERSION = "1.18.6"
 UPDATE_STATE_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "update-check.json")
 RELEASES_PAGE = "https://github.com/routefab/cad-addins/releases/latest"
 # download links taken from the server's answer: only of this repository, under its address now or before it moved
@@ -1783,6 +1783,70 @@ def export_step(design, comp, path):
     return bool(em.execute(opts)) and os.path.isfile(path)
 
 
+BEND_LINE_TOL = 0.01      # cm: how far a piece may lie from the line of another piece and still be the same bend line
+
+
+def count_bend_lines(pieces, thickness=0.0):
+    """How many bends the pieces of bend lines stand for. pieces = [((x, y, z), (x, y, z)), ...] - the ends of every
+    piece, thickness - of the sheet, in the same unit (0 = not known).
+    A bend line that cut-outs split into pieces is one bend. The flat pattern gives every bend line on both faces of
+    the sheet, one thickness apart: these two are one bend as well."""
+    lines = []           # (a point of the line, its unit direction)
+    for a, b in pieces:
+        d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        n = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+        if n < 1e-9:
+            continue
+
+        def off(p, line):
+            o, u = line
+            w = (p[0] - o[0], p[1] - o[1], p[2] - o[2])
+            c = (w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0])
+            return math.sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2])
+        def same(line):
+            da, db = off(a, line), off(b, line)
+            if da <= BEND_LINE_TOL and db <= BEND_LINE_TOL:
+                return True                                   # a piece of that line
+            return thickness > 0 and abs(da - thickness) <= BEND_LINE_TOL and abs(db - thickness) <= BEND_LINE_TOL   # its other face
+        if not any(same(line) for line in lines):
+            lines.append((a, (d[0] / n, d[1] / n, d[2] / n)))
+    return len(lines)
+
+
+def flat_bends(comp):
+    """How many bends a sheet metal component has: the bend lines of its flat pattern, one each.
+    None = Fusion did not say (no flat pattern yet, or it cannot be read).
+    A flat pattern with as many faces as the body is the body itself - no bends; its bend lines are not asked for."""
+    try:
+        fp = comp.flatPattern
+        body = sheet_metal_body(comp)
+        if not fp or body is None:
+            return None
+        if fp.flatBody.faces.count == body.faces.count:
+            return 0
+        lines = fp.bendLinesBody
+        if not lines:
+            return 0
+        pieces = []
+        for i in range(lines.edges.count):
+            edge = lines.edges.item(i)
+            a, b = edge.startVertex.geometry, edge.endVertex.geometry
+            pieces.append(((a.x, a.y, a.z), (b.x, b.y, b.z)))
+        try:
+            # every piece in mm, so that a count that looks wrong can be traced to the lines Fusion gave
+            mm = lambda p: "(%.1f, %.1f, %.1f)" % (p[0] * 10.0, p[1] * 10.0, p[2] * 10.0)
+            log("    bend line pieces of the flat pattern (%d): %s" % (len(pieces), "; ".join(mm(a) + " - " + mm(b) for a, b in pieces)))
+        except Exception:
+            pass
+        try:
+            thickness = float(sheet_thickness_mm(comp, fp)) / 10.0      # mm -> cm, the unit of the pieces
+        except Exception:
+            thickness = 0.0
+        return count_bend_lines(pieces, thickness)
+    except Exception:
+        return None
+
+
 def _native_flat_dxf(design, comp, path):
     """Flat pattern of a Fusion sheet metal component -> DXF file path, or "" (not sheet metal, or Fusion failed)."""
     try:
@@ -2116,6 +2180,10 @@ def asm_collect(s, design, doc, info, tmp, progress, ready=None):
         if item.get("kind") == "sheet" and qty.get(iid, 0) > 0:
             dxf_path = _native_flat_dxf(design, comp, os.path.join(tmp, safe_name(name) + ".dxf"))
             thick = to_float((item.get("sheet") or {}).get("thicknessMm"))
+            bends = flat_bends(comp) if dxf_path else None
+            if bends is not None and isinstance(item.get("sheet"), dict):
+                item["sheet"]["bends"] = bends
+                log("  \"%s\": bends on the flat pattern: %d" % (name, bends))
             ok = False
             try:
                 if dxf_path and thick > 0 and len(out["parts"]) < ASM_MAX_PARTS and os.path.getsize(dxf_path) <= ASM_MAX_DXF_BYTES:
@@ -3198,6 +3266,25 @@ def _fill_table(inputs, table, rows, select_pid=0):
         table.selectedRow = 0
 
 
+_kept = {}      # the choices of a Send window that was turned down; the window started next shows them once
+
+
+def show_send_again(inputs, action, mode, files):
+    """Fusion closes a command window when its button is pressed. A window that could not be sent is started
+    again right after the command, with what was chosen and the product list that was read."""
+    q = inputs.itemById("search")
+    _kept.clear()
+    _kept.update({"number": _pending.get("number"), "pid": _pending.get("pid", 0), "rows": _pending.get("rows") or [],
+                  "action": action, "mode": mode, "files": dict(files),
+                  "search": (q.value or "").strip() if q else ""})
+
+    def again():
+        cd = _ui.commandDefinitions.itemById(CMD_SEND_ID)
+        if cd:
+            cd.execute()
+    run_after_command(again)
+
+
 class PickerInputChangedHandler(adsk.core.InputChangedEventHandler):
     def notify(self, args):
         try:
@@ -3226,6 +3313,7 @@ class PickerExecuteHandler(adsk.core.CommandEventHandler):
             files = {"dxf": bool(inputs.itemById("f_dxf").value), "step": bool(inputs.itemById("f_step").value), "cad": bool(inputs.itemById("f_cad").value)}
             if action == "odoo" and not any(files.values()):
                 err("Tick at least one file to send.")
+                show_send_again(inputs, action, mode, files)
                 return
             s = _pending["s"]
             s["SEND_MODE"] = action
@@ -3248,6 +3336,7 @@ class PickerExecuteHandler(adsk.core.CommandEventHandler):
                 rows = _pending.get("rows") or []
                 if row < 0 or row >= len(rows):
                     err("Select a product row, or choose \"New product (no template)\".")
+                    show_send_again(inputs, action, mode, files)
                     return
                 r = rows[row]
                 pick.update({"pid": r["pid"], "tmpl": r["tmpl"], "code": r["code"]})
@@ -3272,6 +3361,8 @@ class SendCreatedHandler(adsk.core.CommandCreatedEventHandler):
         try:
             cmd = args.command
             _pending.clear()
+            kept = dict(_kept)
+            _kept.clear()
             s = load_settings()
             # An assembly (a design with components, nothing single selected): the whole product goes in one click.
             # No questions here - the product is set up in RouteFab, as with the SolidWorks add-in.
@@ -3319,9 +3410,11 @@ class SendCreatedHandler(adsk.core.CommandCreatedEventHandler):
             number = component_number(comp)
             if not number:
                 return
+            if kept.get("number") != number:
+                kept = {}               # the choices were made for another part
             pid = 0
             try:
-                pid = odoo_find_product(s, number)
+                pid = kept["pid"] if kept else odoo_find_product(s, number)
             except Exception as e:
                 err("Odoo error: %s" % e)
                 return
@@ -3331,29 +3424,32 @@ class SendCreatedHandler(adsk.core.CommandCreatedEventHandler):
             cmd.setDialogMinimumSize(720, 560)
             inputs = cmd.commandInputs
             action = inputs.addRadioButtonGroupCommandInput("action", "What to do")
-            last = OLD_SEND_MODES.get(s.get("SEND_MODE"), s.get("SEND_MODE"))
+            last = kept["action"] if kept else OLD_SEND_MODES.get(s.get("SEND_MODE"), s.get("SEND_MODE"))
+            ticks = kept["files"] if kept else {"dxf": s.get("ATTACH_DXF", True), "step": s.get("ATTACH_STEP", True), "cad": s.get("ATTACH_CAD", True)}
             action.listItems.add("Send to RouteFab only: nesting, weight and time (no Odoo product, nothing saved to Odoo)", last == "routefab-only")
             action.listItems.add("Send to RouteFab and Odoo: nesting, weight and time; \"Save to Odoo\" there", last not in ("routefab-only", "odoo"))
             action.listItems.add("Send files straight to the Odoo product (no nesting)", last == "odoo")
-            inputs.addBoolValueInput("f_dxf", "DXF flat pattern (direct send)", True, "", bool(s.get("ATTACH_DXF", True)))
-            inputs.addBoolValueInput("f_step", "STEP (direct send)", True, "", bool(s.get("ATTACH_STEP", True)))
-            inputs.addBoolValueInput("f_cad", "Fusion archive .f3d (direct send)", True, "", bool(s.get("ATTACH_CAD", True)))
+            inputs.addBoolValueInput("f_dxf", "DXF flat pattern (direct send)", True, "", bool(ticks["dxf"]))
+            inputs.addBoolValueInput("f_step", "STEP (direct send)", True, "", bool(ticks["step"]))
+            inputs.addBoolValueInput("f_cad", "Fusion archive .f3d (direct send)", True, "", bool(ticks["cad"]))
             head = ("Odoo product \"%s\" found (selected). Confirm it, or pick another row." % number) if pid > 0 else \
                    ("No Odoo product has the Internal Reference \"%s\" (part: %s). Pick the row that IS this part, or a TEMPLATE for a new product." % (number, title))
             inputs.addTextBoxCommandInput("head", "", head, 3, True)
             m = re.search(r"\d{3,}", number)
-            inputs.addStringValueInput("search", "Search code / name", m.group(0) if m else number)
+            query = kept["search"] if kept else (m.group(0) if m else number)
+            inputs.addStringValueInput("search", "Search code / name", query)
             inputs.addBoolValueInput("search_btn", "Search", False, "", False)
             table = inputs.addTableCommandInput("products", "Odoo products", 4, "2:6:5:1")
             table.maximumVisibleRows = 12
-            rows = picker_query(s, m.group(0) if m else number)
+            rows = kept["rows"] if kept else picker_query(s, query)
             _pending["rows"] = rows
             _fill_table(inputs, table, rows, pid)
             inputs.addTextBoxCommandInput("hint", "", "%d products. Columns: code | product | sheet (raw material) | DXF" % len(rows), 1, True)
             mode = inputs.addRadioButtonGroupCommandInput("mode", "The selected row is")
-            mode.listItems.add("This is the product (update it; its reference goes into the Part Number)", True)
-            mode.listItems.add("Use as template (new product; material, thickness and sheet from its BOM)", False)
-            mode.listItems.add("New product (no template)", False)
+            row_is = kept["mode"] if kept else "product"
+            mode.listItems.add("This is the product (update it; its reference goes into the Part Number)", row_is == "product")
+            mode.listItems.add("Use as template (new product; material, thickness and sheet from its BOM)", row_is == "template")
+            mode.listItems.add("New product (no template)", row_is == "new")
             h1 = PickerInputChangedHandler()
             cmd.inputChanged.add(h1)
             h2 = PickerExecuteHandler()

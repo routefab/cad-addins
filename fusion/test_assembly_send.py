@@ -829,6 +829,60 @@ class Sending(unittest.TestCase):
         self.assertEqual(w.opened, [w.JOB_URL])
         self.assertEqual(w.odoo_calls, [])
 
+    # How many bends a sheet metal part has is read on Fusion's flat pattern: one bend line each.
+    def _sheet_sent(self, flat, body_faces=14):
+        design, c = model()
+        c["native"].bRepBodies[0].faces = Coll(range(body_faces))
+        if flat is not None:
+            c["native"].flatPattern = flat
+        w = AsmWorld(dict(LC), design=design).click_send()
+        self.assertEqual(w.texts("crash"), [])
+        by = {i["id"]: i for i in w.posts("/job")[0]["assembly"]["items"]}
+        return by["120-native"]["sheet"]
+
+    def test_bends_of_a_sheet_metal_part_are_counted_on_its_flat_pattern(self):
+        def edge(a, b):
+            point = lambda p: types.SimpleNamespace(geometry=types.SimpleNamespace(x=p[0], y=p[1], z=p[2]))
+            return types.SimpleNamespace(startVertex=point(a), endVertex=point(b))
+        # one bend along the top that a slot splits into two pieces, and one bend on each side: 4 pieces, 3 bends
+        pieces = [edge((0, 10, 0), (7, 10, 0)), edge((0, 0, 0), (0, 9, 0)), edge((17, 0, 0), (17, 9, 0)), edge((10, 10, 0), (17, 10, 0))]
+        flat = types.SimpleNamespace(flatBody=types.SimpleNamespace(faces=Coll(range(6))),
+                                     bendLinesBody=types.SimpleNamespace(edges=Coll(pieces)))
+        self.assertEqual(self._sheet_sent(flat).get("bends"), 3)
+
+    def test_pieces_of_one_bend_line_are_one_bend(self):
+        m = load_addin()
+        top = [((0, 10, 0), (7, 10, 0)), ((10, 10, 0), (17, 10, 0)), ((17, 10, 0), (20, 10, 0))]
+        self.assertEqual(m.count_bend_lines(top), 1)
+        self.assertEqual(m.count_bend_lines(top + [((0, 10.5, 0), (7, 10.5, 0))]), 2, "a parallel line aside is another bend")
+        self.assertEqual(m.count_bend_lines(top + [((0, 10, 3), (7, 10, 3))]), 2, "the same line at another height is another bend")
+        self.assertEqual(m.count_bend_lines([((0, 0, 0), (3, 3, 0)), ((5, 5, 0), (8, 8, 0)), ((0, 0, 0), (0, 9, 0))]), 2)
+        self.assertEqual(m.count_bend_lines([]), 0)
+
+    def test_a_bend_line_drawn_on_both_faces_of_the_sheet_is_one_bend(self):
+        # the flat pattern gives every bend line twice: on the top face and, one thickness away, on the bottom face
+        m = load_addin()
+        top = [((14, 9, 0), (0, 9, 0)), ((-0.2, 8.8, 0), (-0.2, 1, 0)), ((14.2, 1, 0), (14.2, 8.8, 0))]
+        bottom = [((a[0], a[1], -0.15), (b[0], b[1], -0.15)) for a, b in top]
+        self.assertEqual(m.count_bend_lines(top + bottom, 0.15), 3)
+        self.assertEqual(m.count_bend_lines(top + bottom), 6, "without the thickness the two faces cannot be told to be one")
+        # a parallel line that is not one thickness away stays another bend
+        self.assertEqual(m.count_bend_lines(top + [((14, 9, -0.4), (0, 9, -0.4))], 0.15), 4)
+
+    def test_part_without_bends_says_zero_and_its_bend_lines_are_not_asked_for(self):
+        class Flat(object):
+            flatBody = types.SimpleNamespace(faces=Coll(range(14)))
+
+            @property
+            def bendLinesBody(self):
+                raise AssertionError("the bend lines of a flat pattern that equals the body were asked for")
+        self.assertEqual(self._sheet_sent(Flat()).get("bends"), 0)
+
+    def test_bends_are_left_out_when_fusion_does_not_say(self):
+        self.assertNotIn("bends", self._sheet_sent(None))
+        no_body = types.SimpleNamespace(flatBody=None, bendLinesBody=types.SimpleNamespace(edges=Coll(range(4))))
+        self.assertNotIn("bends", self._sheet_sent(no_body))
+
     def test_nothing_is_read_from_the_vault(self):
         # the vault holds 101-PLATE with other data (DC01, 2 mm, threads), a flat pattern, a drawing and a STEP of another CAD
         def sent(vault):

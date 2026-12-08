@@ -109,6 +109,7 @@ class World(object):
         self.prompts = []          # the questions of ask_text
         self.opened = []           # addresses opened in the browser
         self.settings_opened = 0
+        self.started = []          # ids of the commands the add-in started itself
         self.attributes = None
         self.job_status = job_status
         self.job_resp = job_resp
@@ -234,10 +235,12 @@ class World(object):
                 pass
         m._Progress = Progress
 
-        def settings_cmd():
-            w.settings_opened += 1
+        def start_cmd(cid):
+            w.started.append(cid)
+            if cid == m.CMD_SETTINGS_ID:
+                w.settings_opened += 1
         m._ui = types.SimpleNamespace(
-            commandDefinitions=types.SimpleNamespace(itemById=lambda cid: types.SimpleNamespace(execute=settings_cmd)),
+            commandDefinitions=types.SimpleNamespace(itemById=lambda cid: types.SimpleNamespace(execute=lambda: start_cmd(cid))),
             messageBox=lambda text, *a: w.dialogs.append(("crash", text)))
 
     def click_send(self):
@@ -256,20 +259,37 @@ class World(object):
                 h.notify(types.SimpleNamespace(additionalInfo=""))
         return self
 
-    def confirm(self, action_name, mode_name="This is the product"):
-        """In the "Send" window the action `action_name` is selected, nothing is picked in the list, OK is pressed."""
+    def confirm(self, action_name, mode_name="This is the product", search="", files=None):
+        """In the "Send" window the action `action_name` is selected, nothing is picked in the list, OK is pressed.
+        `search` - the text left in the search box; `files` - the ticks of the three files (all ticked when not given)."""
         radio = {"action": action_name, "mode": mode_name}
+        values = {"search": search}
+        values.update(files or {})
 
         def item(i):
             if i in radio:
                 return types.SimpleNamespace(selectedItem=types.SimpleNamespace(name=radio[i]))
             if i == "products":
                 return types.SimpleNamespace(selectedRow=-1)
-            return types.SimpleNamespace(value=True)
+            return types.SimpleNamespace(value=values.get(i, True))
         cmd = types.SimpleNamespace(commandInputs=types.SimpleNamespace(itemById=item))
         for h in self.cmd.execute.handlers:
             h.notify(types.SimpleNamespace(command=cmd))
         return self.idle()
+
+    def started_again(self):
+        """Fusion runs the "Send" command the add-in started itself: its window is built anew."""
+        cmd = self.cmd = Cmd()
+        self.m.SendCreatedHandler().notify(types.SimpleNamespace(command=cmd))
+        return self.idle()
+
+    def window(self):
+        """What the "Send" window shows: the selected action and mode, the search text, the ticks of the files."""
+        inputs = self.cmd.commandInputs
+        picked = lambda gid: [n for (n, sel) in inputs.radio[gid] if sel]
+        ticks = dict((a[0], a[4]) for (name, a) in inputs.added if name == "addBoolValueInput" and a[0].startswith("f_"))
+        search = [a[2] for (name, a) in inputs.added if name == "addStringValueInput" and a[0] == "search"][0]
+        return {"action": picked("action"), "mode": picked("mode"), "search": search, "files": ticks}
 
     def posts(self, suffix):
         return [b for (meth, url, b) in self.http_calls if url.endswith(suffix)]
@@ -480,6 +500,63 @@ class WithOdoo(unittest.TestCase):
         w.confirm(both)
         self.assertIn("Select a product row", " ".join(w.texts("err")))
         self.assertEqual(w.posts("/job"), [])
+
+    # Fusion closes the window when "Send" is pressed. A window that was turned down comes back as it was left.
+    def _turned_down(self, mode="Use as template", search="cover", files=None, action="Send to RouteFab and Odoo"):
+        w, actions = self._dialog()
+        name = [n for (n, sel) in actions if n.startswith(action)][0]
+        w.confirm(name, mode, search=search, files=files)
+        return w
+
+    def test_window_turned_down_for_a_missing_row_is_shown_again(self):
+        w = self._turned_down()
+        self.assertEqual(len(w.texts("err")), 1)
+        self.assertEqual(w.started, [w.m.CMD_SEND_ID])
+
+    def test_window_shown_again_keeps_what_was_chosen(self):
+        w = self._turned_down(files={"f_dxf": True, "f_step": False, "f_cad": False})
+        del w.odoo_calls[:]
+        seen = w.started_again().window()
+        self.assertEqual(w.texts("crash"), [])
+        self.assertEqual(len(seen["action"]), 1)
+        self.assertTrue(seen["action"][0].startswith("Send to RouteFab and Odoo"))
+        self.assertEqual(len(seen["mode"]), 1)
+        self.assertTrue(seen["mode"][0].startswith("Use as template"))
+        self.assertEqual(seen["search"], "cover")
+        self.assertEqual(seen["files"], {"f_dxf": True, "f_step": False, "f_cad": False})
+        self.assertEqual(w.odoo_calls, [], "the list read for the first window is shown again, Odoo is not asked twice")
+
+    def test_window_turned_down_for_no_file_is_shown_again_with_the_same_choices(self):
+        none = {"f_dxf": False, "f_step": False, "f_cad": False}
+        w = self._turned_down(mode="New product", search="", files=none, action="Send files")
+        self.assertIn("Tick at least one file", " ".join(w.texts("err")))
+        self.assertEqual(w.started, [w.m.CMD_SEND_ID])
+        seen = w.started_again().window()
+        self.assertTrue(seen["action"][0].startswith("Send files"))
+        self.assertTrue(seen["mode"][0].startswith("New product"))
+        self.assertEqual(seen["files"], none)
+
+    def test_kept_choices_are_used_once(self):
+        w = self._turned_down()
+        w.started_again()
+        del w.odoo_calls[:]
+        seen = w.click_send().window()
+        self.assertTrue(seen["mode"][0].startswith("This is the product"))
+        self.assertNotEqual(seen["search"], "cover")
+        self.assertIn(("product.product", "search_read"), w.odoo_calls)
+
+    def test_kept_choices_are_not_used_for_another_part(self):
+        w = self._turned_down()
+        w.comp = Comp(name="Cover v1", part_number="LC-200")
+        seen = w.started_again().window()
+        self.assertTrue(seen["mode"][0].startswith("This is the product"))
+        self.assertNotEqual(seen["search"], "cover")
+
+    def test_a_sent_window_is_not_shown_again(self):
+        w, actions = self._dialog()
+        only = [n for (n, sel) in actions if n.startswith("Send to RouteFab only")][0]
+        w.confirm(only)
+        self.assertEqual(w.started, [])
 
 
 class UpdateCheck(unittest.TestCase):
