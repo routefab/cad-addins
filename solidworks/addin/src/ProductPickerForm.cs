@@ -98,7 +98,8 @@ namespace RouteFab.SolidWorks
                 _rowProduct.Text = t["rowProduct"]; _rowNew.Text = t["rowNew"];
                 // The product is built by "Create in Odoo" in RouteFab, so there is no template product to choose.
                 _rowTemplate.Visible = false;
-                if (foundProductId <= 0) _rowNew.Checked = true;
+                // The two options have no common parent yet, so checking one does not uncheck the other by itself.
+                if (foundProductId <= 0) { _rowProduct.Checked = false; _rowNew.Checked = true; }
             }
             if (assembly)
             {
@@ -157,6 +158,7 @@ namespace RouteFab.SolidWorks
                 foreach (var c in new[] { _fDxf, _fStep, _fPdf, _fCad }) c.Enabled = d;
                 // RouteFab only: the Odoo product is not needed, so the list and its options are greyed out.
                 foreach (var c in new Control[] { hint, _search, _btnSearch, _list, _rowProduct, _rowTemplate, _rowNew }) c.Enabled = !only;
+                RowChoiceFollowsList();
                 _ok.Text = d ? "Send files to Odoo" : "Send to RouteFab";
             };
             _actOnly.CheckedChanged += sync; _actLaser.CheckedChanged += sync; _actOdoo.CheckedChanged += sync; sync(null, null);
@@ -203,6 +205,18 @@ namespace RouteFab.SolidWorks
             Close();
         }
 
+        bool _listRead;      // the list was filled at least once (before that it is empty only because nothing was asked yet)
+
+        /// <summary>When a search found no rows there is no row to pick: the options that need a row are greyed out and
+        /// "a new product" is the choice. When a search finds rows, they are open again.</summary>
+        void RowChoiceFollowsList()
+        {
+            bool rows = _list.Items.Count > 0 || !_listRead, wanted = !_actOnly.Checked;
+            _rowProduct.Enabled = wanted && rows;
+            _rowTemplate.Enabled = wanted && rows;
+            if (!rows && !_rowNew.Checked) _rowNew.Checked = true;
+        }
+
         async Task Load()
         {
             string q = _search.Text.Trim();
@@ -224,6 +238,8 @@ namespace RouteFab.SolidWorks
                 _list.EndUpdate();
                 if (sel != null) { sel.Selected = true; sel.EnsureVisible(); }
                 else if (_list.Items.Count == 1) _list.Items[0].Selected = true;
+                _listRead = true;
+                RowChoiceFollowsList();
                 _status.Text = rows.Count + " products" + (q != "" ? " matching \"" + q + "\"" : "") + (rows.Count >= 100 ? " (first 100 - narrow the search)" : "") + ". Grey = no bill of materials.";
             }
             catch (Exception ex) { _status.Text = "Odoo error: " + ex.Message; }

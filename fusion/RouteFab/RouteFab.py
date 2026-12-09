@@ -87,7 +87,7 @@ SETTINGS_PATH = os.path.join(own_folder(os.environ.get("APPDATA", os.path.expand
 # ---- "a newer version is available" check (same rules as the SolidWorks add-in, UpdateCheck.cs) ----
 # Version of the installer this file ships in. MUST match AppVersion in installer/RouteFab-Setup.iss
 # (checked by scripts/addins-version-check.mjs).
-SUITE_VERSION = "1.18.6"
+SUITE_VERSION = "1.18.7"
 UPDATE_STATE_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "update-check.json")
 RELEASES_PAGE = "https://github.com/routefab/cad-addins/releases/latest"
 # download links taken from the server's answer: only of this repository, under its address now or before it moved
@@ -3446,7 +3446,8 @@ class SendCreatedHandler(adsk.core.CommandCreatedEventHandler):
             _fill_table(inputs, table, rows, pid)
             inputs.addTextBoxCommandInput("hint", "", "%d products. Columns: code | product | sheet (raw material) | DXF" % len(rows), 1, True)
             mode = inputs.addRadioButtonGroupCommandInput("mode", "The selected row is")
-            row_is = kept["mode"] if kept else "product"
+            # with no product in the list there is no row to pick: "New product" is the choice
+            row_is = kept["mode"] if kept else ("product" if rows else "new")
             mode.listItems.add("This is the product (update it; its reference goes into the Part Number)", row_is == "product")
             mode.listItems.add("Use as template (new product; material, thickness and sheet from its BOM)", row_is == "template")
             mode.listItems.add("New product (no template)", row_is == "new")

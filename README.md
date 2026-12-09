@@ -1,14 +1,16 @@
 # UCASE RouteFab: SolidWorks and Fusion 360 to nesting and Odoo
 
 Open-source add-ins that take a product from the CAD model to production in **Odoo**. One button in SolidWorks or
-Fusion 360 sends a single part or a whole assembly - its structure, the flat patterns of the sheet metal parts, the
-PDF drawings and the STEP models - to **RouteFab** (https://laser.ucase.eu), a browser tool for laser cutting:
-nesting, weight, cutting time and price. From there the product is created in Odoo: products, bills of materials on
-every level, operations and times, with the files attached.
+Fusion 360 sends a single part or a whole assembly - its structure, the flat patterns of the sheet metal parts with
+their bends, threads and countersinks, the PDF drawings and the STEP models - to **RouteFab**
+(https://laser.ucase.eu), a browser tool for sheet metal production: it unfolds the 3D model, nests the parts on
+sheets and works out the weight, the cutting and bending time and the price. From there the product is created in
+Odoo: products, bills of materials on every level, operations and times, with the files attached.
 
 The **Connector** does the same in the other direction for Odoo Enterprise / Online, where custom modules cannot be
 installed: it reads whole bills of materials from Odoo and opens them in RouteFab. The optional **vault** keeps the
-CAD documents with revisions, owners and projects in a shared folder - no server needed.
+CAD documents with revisions, owners and projects in a shared folder - no server needed. The vault is a bonus:
+it is free to use.
 
 ## Download
 

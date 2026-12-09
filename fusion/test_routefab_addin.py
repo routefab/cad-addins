@@ -541,7 +541,7 @@ class WithOdoo(unittest.TestCase):
         w.started_again()
         del w.odoo_calls[:]
         seen = w.click_send().window()
-        self.assertTrue(seen["mode"][0].startswith("This is the product"))
+        self.assertFalse(seen["mode"][0].startswith("Use as template"))
         self.assertNotEqual(seen["search"], "cover")
         self.assertIn(("product.product", "search_read"), w.odoo_calls)
 
@@ -549,8 +549,19 @@ class WithOdoo(unittest.TestCase):
         w = self._turned_down()
         w.comp = Comp(name="Cover v1", part_number="LC-200")
         seen = w.started_again().window()
-        self.assertTrue(seen["mode"][0].startswith("This is the product"))
+        self.assertFalse(seen["mode"][0].startswith("Use as template"))
         self.assertNotEqual(seen["search"], "cover")
+
+    def test_with_no_product_in_the_list_new_product_is_the_choice(self):
+        w, actions = self._dialog()
+        self.assertTrue(w.window()["mode"][0].startswith("New product"), "the test Odoo finds nothing: there is no row to pick")
+
+    def test_with_products_in_the_list_the_row_is_the_product(self):
+        s = dict(LC)
+        s.update(ODOO)
+        w = World(s)
+        w.m.picker_query = lambda settings, q, limit=60: [{"pid": 5, "tmpl": 9, "code": "LC-100", "name": "Bracket", "bom": False, "sheet": "", "wc": "", "dxf": False}]
+        self.assertTrue(w.click_send().window()["mode"][0].startswith("This is the product"))
 
     def test_a_sent_window_is_not_shown_again(self):
         w, actions = self._dialog()
