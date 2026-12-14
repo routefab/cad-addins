@@ -24,7 +24,7 @@ Windows installer (SolidWorks add-in, Fusion 360 add-in, Connector, vault in one
 | `solidworks/addin/` | SolidWorks add-in (2016 and newer): RouteFab tab, Send dialog, whole assembly send, vault pane | C# (.NET Framework 4.5.2+) |
 | `solidworks/ExportToOdoo.bas` | The first single-part flow as a plain VBA macro (zero-install option) | VBA |
 | `fusion/RouteFab/` | Fusion 360 add-in: Send to RouteFab, vault panel | Python |
-| `odoo-connector/` | Connector desktop app: whole bills of materials from Odoo to RouteFab; vault administration | C# (WinForms) |
+| `odoo-connector/` | Connector desktop app: whole bills of materials from Odoo to RouteFab; the vault's documents without the CAD program (tree, flat pattern, 3D view, added files); vault administration | C# (WinForms) |
 | `installer/` | One Windows setup for all of the above (Inno Setup 6) | Inno Setup |
 | `tools/` | Small helpers used by the build | |
 | `branding/` | Icons and installer images | |

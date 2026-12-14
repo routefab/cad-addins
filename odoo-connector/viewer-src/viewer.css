@@ -1,0 +1,26 @@
+/* The 3D view page of the Connector: one bar with the name and the facts, the rest is the model. */
+:root { color-scheme: light dark; --bg: #f3f4f6; --bar: #ffffff; --ink: #1c2530; --dim: #5d6876; --line: #d3d8df; --bad: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #14181d; --bar: #1c2229; --ink: #e6eaef; --dim: #9aa5b3; --line: #2e3742; --bad: #f08a80; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+.bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 9px 14px; background: var(--bar); border-bottom: 1px solid var(--line); }
+.name { font-size: 15px; }
+.facts { color: var(--dim); flex: 1 1 260px; }
+.facts.bad { color: var(--bad); }
+.buttons { display: flex; gap: 6px; }
+.buttons button { font: inherit; padding: 3px 11px; border-radius: 5px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.buttons button:hover { border-color: var(--dim); }
+.buttons button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+/* a narrow place (the view beside the file list): the model gets the room, the name is in the window already */
+@media (max-width: 560px) {
+  body { font-size: 12px; }
+  .bar { gap: 4px 8px; padding: 5px 8px; }
+  .name { display: none; }
+  .facts { flex: 1 1 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .facts.bad { white-space: normal; }
+  .buttons { flex-wrap: wrap; gap: 4px; }
+  .buttons button { padding: 2px 7px; }
+}
+.stage { flex: 1 1 auto; min-height: 0; }
+.stage canvas { display: block; width: 100%; height: 100%; }

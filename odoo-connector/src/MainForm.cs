@@ -22,6 +22,9 @@ namespace RouteFab.Connector
         readonly Button _btnSearch = new Button { Text = "Search", Width = 80 };
         readonly Button _btnSettings = new Button { Text = "Settings...", Width = 90 };
         readonly Button _btnVault = new Button { Text = "Vault administration...", Width = 150 };
+        readonly TabPage _vaultPage = new TabPage("Vault documents");
+        readonly string _vaultDir, _workDir;
+        VaultFilesPanel _vaultView;
         readonly Button _btnNest = new Button { Text = "Nest in RouteFab", Width = 150, Height = 32 };
         readonly CheckBox _template = new CheckBox { Text = "Template only (new products are copies of it)", AutoSize = true, Checked = true };
         readonly ListView _list = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill, HideSelection = false, ShowItemToolTips = true };
@@ -32,10 +35,14 @@ namespace RouteFab.Connector
         const int PdfCol = 6;
         bool _pdfBusy;
 
-        public MainForm()
+        /// <param name="vaultDir">a vault other than the one in the settings (the window check uses a copy); null = the settings</param>
+        /// <param name="workDir">a working folder other than the one in the settings; null = the settings</param>
+        public MainForm(string vaultDir = null, string workDir = null)
         {
+            _vaultDir = vaultDir; _workDir = workDir;
             Text = "UCASE RouteFab Connector";
-            Width = 1000; Height = 620;
+            // with the vault's documents in this window it needs the room for the tree, the files and the picture
+            Width = VaultFeature.Installed ? 1180 : 1000; Height = VaultFeature.Installed ? 720 : 620;
             StartPosition = FormStartPosition.CenterScreen;
             WindowPlace.Remember(this, "connector");   // it opens where it was left
             Font = SystemFonts.MessageBoxFont;
@@ -48,7 +55,20 @@ namespace RouteFab.Connector
             _template.Margin = new Padding(3, 9, 3, 3);
             foreach (var c in new[] { new { n = "Code", w = 110 }, new { n = "Product", w = 330 }, new { n = "Components", w = 90 }, new { n = "Sheet (raw material)", w = 230 }, new { n = "Laser work center", w = 140 }, new { n = "DXF / STEP", w = 80 }, new { n = "Drawing", w = 60 } })
                 _list.Columns.Add(c.n, c.w);
-            Controls.Add(_list); Controls.Add(top); Controls.Add(bottom); Controls.Add(_status);
+            // The bills of materials; with the vault installed they are the first tab and the vault's documents the second,
+            // in this same window.
+            Control boms = this;
+            if (VaultFeature.Installed)
+            {
+                var bomPage = new TabPage("Bills of materials");
+                var tabs = new TabControl { Dock = DockStyle.Fill };
+                tabs.TabPages.Add(bomPage); tabs.TabPages.Add(_vaultPage);
+                // the vault is read when its tab is opened the first time, not when the program starts
+                tabs.Selected += (o, e) => { if (e.TabPage == _vaultPage) OpenVaultTab(); };
+                Controls.Add(tabs);
+                boms = bomPage;
+            }
+            boms.Controls.Add(_list); boms.Controls.Add(top); boms.Controls.Add(bottom); boms.Controls.Add(_status);
             _list.BringToFront();
 
             _btnSearch.Click += (o, e) => { var _ = LoadBoms(); };
@@ -85,6 +105,14 @@ namespace RouteFab.Connector
                 }
                 await LoadBoms();
             };
+        }
+
+        /// <summary>The vault's documents, for a person without the CAD program open: look, open, take, attach.</summary>
+        void OpenVaultTab()
+        {
+            if (_vaultView != null) return;
+            _vaultView = new VaultFilesPanel(_vaultDir, _workDir) { Dock = DockStyle.Fill };
+            _vaultPage.Controls.Add(_vaultView);
         }
 
         bool EditSettings()

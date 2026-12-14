@@ -6,6 +6,7 @@
 //   <vault>\items\<name>\r001\<name>.step   the files of the revision in which they changed (read-only)
 //   <working folder>\<file name>            your copies of the files you opened
 //   <working folder>\.vault-work.json       which revision each copy was made from
+//   <working folder>\.vault-hashes.json     the digests of the copies, remembered (this program's own; may be deleted)
 //
 // Rules: the vault's own files are never edited - a file is opened as a copy in the working folder; the copy is
 // read-only unless you own the item ("take ownership"), one owner at a time; the owner's check-in adds the changed
@@ -580,6 +581,55 @@ namespace RouteFab.SolidWorks
         }
         static void WriteWork(string workDir, Dictionary<string, object> work) { WriteJson(Path.Combine(workDir, WorkFile), work); }
 
+        // ---------------- the digests of the working copies, remembered ----------------
+        // Whether a working copy differs from the vault's file is known from its digest. Reading every copy for that
+        // each time the list is opened takes long on a slow disk and grows with the vault, so a digest is remembered
+        // together with the size and the time of writing the copy had (<working folder>\.vault-hashes.json), and the
+        // copy is read again only when one of the two changed. This file is this program's own: the other tools
+        // neither need it nor touch it, and deleting it only makes the next opening read the copies once more.
+        const string HashFile = ".vault-hashes.json";
+        sealed class WorkHashes
+        {
+            public string Dir = "";
+            public Dictionary<string, object> Files = new Dictionary<string, object>();
+            public bool Changed;
+        }
+        static WorkHashes ReadHashes(string workDir)
+        {
+            var h = new WorkHashes { Dir = workDir };
+            try
+            {
+                string file = Path.Combine(workDir, HashFile);
+                var d = File.Exists(file) ? ReadJson(file) : null;
+                var files = d == null ? null : D(d.ContainsKey("files") ? d["files"] : null);
+                if (files != null) h.Files = files;
+            }
+            catch { /* unreadable: every copy is read once more */ }
+            return h;
+        }
+        /// <summary>The digest of a working copy; remembered while its size and time of writing stay what they were.</summary>
+        static string Sha1Work(WorkHashes h, string path)
+        {
+            if (h == null) return Sha1File(path);
+            var info = new FileInfo(path);   // taken before the reading: a change during it is seen next time
+            string key = info.Name.ToLowerInvariant();
+            string bytes = info.Length.ToString(CultureInfo.InvariantCulture), time = info.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            object v;
+            var known = h.Files.TryGetValue(key, out v) ? D(v) : null;
+            if (known != null && S(known, "bytes") == bytes && S(known, "time") == time && S(known, "sha1") != "") return S(known, "sha1");
+            string digest = Sha1File(path);
+            h.Files[key] = new Dictionary<string, object> { { "bytes", bytes }, { "time", time }, { "sha1", digest } };
+            h.Changed = true;
+            return digest;
+        }
+        static void WriteHashes(WorkHashes h)
+        {
+            if (h == null || !h.Changed) return;
+            h.Changed = false;
+            try { WriteJson(Path.Combine(h.Dir, HashFile), new Dictionary<string, object> { { "format", "routefab-work-hashes" }, { "files", h.Files } }); }
+            catch { /* the folder cannot be written to: the copies are read again next time */ }
+        }
+
         /// <summary>The revision the working copy of that file was made from, as the working folder remembers it;
         /// 0 = the vault did not put that file there.</summary>
         public static int WorkRevision(string workDir, string fileName)
@@ -698,8 +748,15 @@ namespace RouteFab.SolidWorks
         /// saved before it is outdated too: the vault has the newer one.</summary>
         public static Dictionary<string, string> WorkState(VaultRef vault, string name, string workDir)
         {
-            var record = ReadItem(vault, name);
-            var work = !string.IsNullOrEmpty(workDir) && Directory.Exists(workDir) ? ReadWork(workDir) : null;
+            bool there = !string.IsNullOrEmpty(workDir) && Directory.Exists(workDir);
+            var hashes = there ? ReadHashes(workDir) : null;
+            var result = WorkState(vault, ReadItem(vault, name), workDir, there ? ReadWork(workDir) : null, hashes);
+            WriteHashes(hashes);
+            return result;
+        }
+        /// <summary>The same for a record already read, with the working folder's own files read once for many records.</summary>
+        static Dictionary<string, string> WorkState(VaultRef vault, Dictionary<string, object> record, string workDir, Dictionary<string, object> work, WorkHashes hashes)
+        {
             var result = new Dictionary<string, string>();
             foreach (var kind in FileKinds)
             {
@@ -707,7 +764,7 @@ namespace RouteFab.SolidWorks
                 string dest = f == null || string.IsNullOrEmpty(workDir) ? "" : Path.Combine(workDir, S(f, "name"));
                 if (f == null || work == null || !File.Exists(dest)) { result[kind] = "none"; continue; }
                 string digest;
-                try { digest = Sha1File(dest); }
+                try { digest = Sha1Work(hashes, dest); }
                 catch (IOException) { result[kind] = "busy"; continue; }   // said as it is; the rest of the list still shows
                 var known = Known(work, S(f, "name"));
                 result[kind] = digest == S(f, "sha1") ? "current" : known != null && digest == S(known, "sha1") ? "outdated"
@@ -820,6 +877,10 @@ namespace RouteFab.SolidWorks
             vault.Index = fresh.Index;   // the caller's own view moves on with the list
             var list = new VaultList { Name = S(fresh.Index, "name"), Roots = RootsOf(fresh), Admin = AccessOf(fresh, user, "").Admin };
             list.Projects = Projects(fresh).Where(p => SeesProject(fresh, user, p)).ToList();
+            // the working folder's own files are read once for the whole list, and each record once
+            bool there = !string.IsNullOrEmpty(workDir) && Directory.Exists(workDir);
+            var work = there ? ReadWork(workDir) : null;
+            var hashes = there ? ReadHashes(workDir) : null;
             foreach (var kv in fresh.Items)
             {
                 var record = ReadItem(fresh, S(D(kv.Value), "name"));
@@ -832,7 +893,7 @@ namespace RouteFab.SolidWorks
                 {
                     Key = kv.Key, Name = S(record, "name"), Number = S(record, "number"), Kind = kind == "" ? "other" : kind, Rev = I(record, "rev"),
                     Owner = S(owner, "user"), OwnerSince = S(owner, "at"), Mine = owner != null && S(owner, "user") == user,
-                    Work = Worst(WorkState(fresh, S(record, "name"), workDir)), UpdatedAt = S(D(kv.Value), "updatedAt"),
+                    Work = Worst(WorkState(fresh, record, workDir, work, hashes)), UpdatedAt = S(D(kv.Value), "updatedAt"),
                     Files = FileKinds.Where(k => FileOf(record, k) != null).ToList(),
                     Project = S(record, "project"), Access = access.CanWrite ? "write" : access.Level, Label = LabelAt(record, I(record, "rev")),
                     Description = DescriptionOf(record),
@@ -859,6 +920,7 @@ namespace RouteFab.SolidWorks
                 }
                 list.Items.Add(row);
             }
+            WriteHashes(hashes);
             return list;
         }
     }

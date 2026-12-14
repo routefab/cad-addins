@@ -16,11 +16,11 @@
 ; use) stays, and the add-ins keep using it (AppFolders.cs, own_folder in RouteFab.py) until a later setup moves it.
 
 #define AppName "UCASE RouteFab"
-#define AppVersion "1.18.7"
+#define AppVersion "1.19.5"
 #define Publisher "UCASE MB"
 #define AppUrl "https://laser.ucase.eu"
 #define SwDll "RouteFab.SolidWorks.dll"
-#define SwAsmVersion "1.13.7.0"   ; MUST match solidworks/addin/src/AssemblyInfo.cs (AssemblyVersion)
+#define SwAsmVersion "1.14.5.0"   ; MUST match solidworks/addin/src/AssemblyInfo.cs (AssemblyVersion)
 #define SwGuid "{{8D4C1C8E-5B1A-4E2F-9C3B-7A6E2F1D0B44}"
 
 [Setup]
@@ -91,6 +91,15 @@ Source: "..\solidworks\addin\README.md"; DestDir: "{app}\SolidWorks"; Components
 ; --- Odoo Connector (desktop app) ---
 Source: "..\odoo-connector\bin\RouteFab.Connector.exe"; DestDir: "{app}\OdooConnector"; Components: odooconnector; Flags: ignoreversion
 Source: "..\odoo-connector\README.md"; DestDir: "{app}\OdooConnector"; Components: odooconnector; Flags: ignoreversion
+; the local 3D view of STEP files in the "Vault documents" window (opened from disk, nothing is sent anywhere)
+Source: "..\odoo-connector\viewer\*"; DestDir: "{app}\OdooConnector\viewer"; Components: odooconnector; Flags: ignoreversion recursesubdirs
+; the control that draws that 3D view inside the Connector's own window (Microsoft Edge WebView2 SDK, with its licence)
+Source: "..\odoo-connector\lib\webview2\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}\OdooConnector"; Components: odooconnector; Flags: ignoreversion
+Source: "..\odoo-connector\lib\webview2\Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}\OdooConnector"; Components: odooconnector; Flags: ignoreversion
+Source: "..\odoo-connector\lib\webview2\x64\WebView2Loader.dll"; DestDir: "{app}\OdooConnector\webview2\x64"; Components: odooconnector; Flags: ignoreversion
+Source: "..\odoo-connector\lib\webview2\x86\WebView2Loader.dll"; DestDir: "{app}\OdooConnector\webview2\x86"; Components: odooconnector; Flags: ignoreversion
+Source: "..\odoo-connector\lib\webview2\LICENSE.txt"; DestDir: "{app}\OdooConnector\webview2"; Components: odooconnector; Flags: ignoreversion
+Source: "..\odoo-connector\lib\webview2\NOTICE.txt"; DestDir: "{app}\OdooConnector\webview2"; Components: odooconnector; Flags: ignoreversion
 ; --- Fusion 360 (per-user add-in folder) ---
 Source: "..\fusion\RouteFab\RouteFab.py"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab"; Components: fusion; Flags: ignoreversion
 Source: "..\fusion\RouteFab\lcvault.py"; DestDir: "{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\RouteFab"; Components: fusion and vault; Flags: ignoreversion

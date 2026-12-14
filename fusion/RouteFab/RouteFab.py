@@ -87,7 +87,7 @@ SETTINGS_PATH = os.path.join(own_folder(os.environ.get("APPDATA", os.path.expand
 # ---- "a newer version is available" check (same rules as the SolidWorks add-in, UpdateCheck.cs) ----
 # Version of the installer this file ships in. MUST match AppVersion in installer/RouteFab-Setup.iss
 # (checked by scripts/addins-version-check.mjs).
-SUITE_VERSION = "1.18.7"
+SUITE_VERSION = "1.19.5"
 UPDATE_STATE_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "update-check.json")
 RELEASES_PAGE = "https://github.com/routefab/cad-addins/releases/latest"
 # download links taken from the server's answer: only of this repository, under its address now or before it moved
