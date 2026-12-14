@@ -148,7 +148,8 @@ namespace RouteFab.SolidWorks
         public const int Version = 1;
         /// <summary>"cad" = the original SolidWorks file, "f3d" = the Fusion archive.</summary>
         /// "drw" = the original drawing file (.SLDDRW) of the part or assembly.
-        public static readonly string[] FileKinds = { "step", "dxf", "pdf", "cad", "f3d", "drw" };
+        /// "file" = the one file of a document that is a plain file of any kind (see VaultAttach.cs).
+        public static readonly string[] FileKinds = { "step", "dxf", "pdf", "cad", "f3d", "drw", "file" };
         /// <summary>The kinds that are exports made from a document, not the document itself. Such a file may lie in
         /// the working folder without the vault having put it there (people keep their DXF / PDF / STEP next to the
         /// model), so a check-in does not take it as "the changed working copy" by itself.</summary>
@@ -274,6 +275,25 @@ namespace RouteFab.SolidWorks
             return s.ToLowerInvariant();
         }
 
+        // A plain file of any kind (VaultAttach.cs) is a document too, held under its whole name, extension and all:
+        // "plan.pdf" is another document than the part "plan".
+        /// <summary>The kind of a document that is a plain file, and the kind of its one file.</summary>
+        public const string PlainKind = "file";
+
+        /// <summary>The key of a plain file: its whole name in lower case ("Plan.PDF" -> "plan.pdf").</summary>
+        public static string PlainKey(string name) { return Regex.Replace((name ?? "").Trim(), @"\s+", " ").ToLowerInvariant(); }
+
+        /// <summary>Is a plain file of that name in the vault?</summary>
+        static bool IsPlainName(VaultRef vault, string fileName)
+        {
+            object e;
+            return vault.Items.TryGetValue(PlainKey(fileName), out e) && S(D(e), "kind") == PlainKind;
+        }
+
+        /// <summary>The key the vault holds a document of that name under: a plain file by its whole name, a part or
+        /// an assembly by the name without its CAD spelling.</summary>
+        public static string KeyIn(VaultRef vault, string name) { return IsPlainName(vault, name) ? PlainKey(name) : KeyOf(name); }
+
         /// <summary>A folder name for the item (Windows rules: no reserved characters, no dot or space at the end).</summary>
         public static string DirOf(string name)
         {
@@ -304,10 +324,13 @@ namespace RouteFab.SolidWorks
         }
 
         /// <summary>The item under any spelling of its name, or null.</summary>
-        public static Dictionary<string, object> ReadItem(VaultRef vault, string name)
+        public static Dictionary<string, object> ReadItem(VaultRef vault, string name) { return ReadKey(vault, KeyIn(vault, name)); }
+
+        /// <summary>The item of that key, or null.</summary>
+        static Dictionary<string, object> ReadKey(VaultRef vault, string key)
         {
             object e;
-            if (!vault.Items.TryGetValue(KeyOf(name), out e) || D(e) == null) return null;
+            if (!vault.Items.TryGetValue(key, out e) || D(e) == null) return null;
             try
             {
                 var rec = ReadJson(Path.Combine(vault.Dir, "items", S(D(e), "dir"), "item.json"));
@@ -411,11 +434,16 @@ namespace RouteFab.SolidWorks
             bool touched = false;
             foreach (var e in entries)
             {
-                string key = KeyOf(e.Name);
+                // a plain file is in the vault under its whole name; a part or an assembly under the name without the CAD spelling
+                bool plain = S(e.Item, "kind") == PlainKind;
+                string key = plain ? PlainKey(e.Name) : KeyOf(e.Name);
                 if (key == "") continue;
                 string folder = DirOf(e.Name);
                 string itemDir = Path.Combine(vault.Dir, "items", folder);
-                var old = ReadItem(vault, e.Name);
+                var old = ReadKey(vault, key);
+                // the folder of another document (a plain file of that very name) is never written into
+                if (old == null && vault.Items.Any(kv => kv.Key != key && string.Equals(S(D(kv.Value), "dir"), folder, StringComparison.OrdinalIgnoreCase)))
+                { report.Missing.Add(e.Name + " (a document of that name is in the vault)"); continue; }
                 if (old != null && OwnerDict(old) != null && S(OwnerDict(old), "user") != by) { report.Locked.Add(e.Name); continue; }
                 // an item already in the vault stays in its project; a new one goes where the entry says
                 string project = old != null ? S(old, "project") : ExistingProject(vault, e.Project);
@@ -438,7 +466,11 @@ namespace RouteFab.SolidWorks
                     if (old != null && S(D(FileOf(old, kind)), "sha1") == digest) continue;
                     string ext = "." + kind;
                     if (KeepsExt.Contains(kind)) { var m = Regex.Match(src, @"\.[A-Za-z0-9_]+$"); if (m.Success) ext = m.Value; }
-                    incoming.Add(new[] { kind, src, digest, folder + ext });
+                    // a plain file keeps the name it has; a file of a part is named after the part
+                    string stored = kind == PlainKind ? folder : folder + ext;
+                    // one file of a name in the working folder: the name of a plain file of the vault is not taken twice
+                    if (!plain && IsPlainName(vault, stored)) { report.Missing.Add(e.Name + " (" + kind + ": a file named " + stored + " is in the vault)"); continue; }
+                    incoming.Add(new[] { kind, src, digest, stored });
                     changed.Add(kind);
                 }
                 if (changed.Count == 0) { report.Unchanged.Add(e.Name); continue; }

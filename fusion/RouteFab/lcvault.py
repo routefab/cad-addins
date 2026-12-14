@@ -33,7 +33,11 @@ VAULT_FORMAT = "cad-vault"
 ITEM_FORMAT = "cad-vault-item"
 WORK_FORMAT = "cad-vault-work"
 VAULT_VERSION = 1
-FILE_KINDS = ("step", "dxf", "pdf", "cad", "f3d", "drw")   # "cad" = the original SolidWorks file, "f3d" = the Fusion archive, "drw" = the drawing file
+FILE_KINDS = ("step", "dxf", "pdf", "cad", "f3d", "drw", "file")   # "cad" = the original SolidWorks file, "f3d" = the Fusion archive, "drw" = the drawing file, "file" = the one file of a plain file
+# A plain file of any kind (a calculation, a specification, a text file) is a document of the vault too: item kind
+# "file", its one file of the kind "file". It is held under its whole name, extension and all - "plan.pdf" is another
+# document than the part "plan" - and its file keeps the name it has.
+PLAIN_KIND = "file"
 _KEEPS_EXT = ("cad", "f3d", "drw")                         # these keep the extension they came with
 _LOCK_STALE_S = 30.0
 _WORK_FILE = ".vault-work.json"
@@ -160,9 +164,28 @@ def open_vault(path, create=False, name=""):
     return {"dir": path, "index": index}
 
 
+def plain_key(name):
+    """The key of a plain file: its whole name in lower case."""
+    return re.sub(r"\s+", " ", str(name or "").strip()).lower()
+
+
+def _is_plain_name(vault, file_name):
+    entry = vault["index"]["items"].get(plain_key(file_name))
+    return isinstance(entry, dict) and entry.get("kind") == PLAIN_KIND
+
+
+def key_in(vault, name):
+    """The key the vault holds a document of that name under: a plain file by its whole name, anything else by key_of."""
+    return plain_key(name) if _is_plain_name(vault, name) else key_of(name)
+
+
 def read_item(vault, name):
     """The item under any spelling of its name, or None."""
-    entry = vault["index"]["items"].get(key_of(name))
+    return _read_key(vault, key_in(vault, name))
+
+
+def _read_key(vault, key):
+    entry = vault["index"]["items"].get(key)
     if not isinstance(entry, dict):
         return None
     file = os.path.join(vault["dir"], "items", str(entry.get("dir") or ""), "item.json")
@@ -276,12 +299,18 @@ def _checkin_locked(vault, entries, by, at, note):
     touched = False
     for e in entries:
         name = str(e.get("name") or "")
-        key = key_of(name)
+        # a plain file is in the vault under its whole name; a part or an assembly under the name without the CAD spelling
+        plain = (e.get("item") or {}).get("kind") == PLAIN_KIND
+        key = plain_key(name) if plain else key_of(name)
         if not key:
             continue
         folder = dir_of(name)
         item_dir = os.path.join(vault["dir"], "items", folder)
-        old = read_item(vault, name)
+        old = _read_key(vault, key)
+        # the folder of another document (a plain file of that very name) is never written into
+        if not old and any(k != key and str((v or {}).get("dir") or "").lower() == folder.lower() for k, v in vault["index"]["items"].items()):
+            report["missing"].append({"name": name, "kind": "name"})
+            continue
         if old and old.get("owner") and old["owner"].get("user") != by:
             report["locked"].append({"name": name, "owner": old["owner"].get("user")})
             continue
@@ -315,7 +344,13 @@ def _checkin_locked(vault, entries, by, at, note):
             if kind in _KEEPS_EXT:
                 m = re.search(r"\.[A-Za-z0-9_]+$", src)
                 ext = m.group(0) if m else ext
-            incoming.append({"kind": kind, "src": src, "sha1": digest, "bytes": os.path.getsize(src), "fileName": folder + ext})
+            # a plain file keeps the name it has; a file of a part is named after the part
+            file_name = folder if kind == PLAIN_KIND else folder + ext
+            # one file of a name in the working folder: the name of a plain file of the vault is not taken twice
+            if not plain and _is_plain_name(vault, file_name):
+                report["missing"].append({"name": name, "kind": kind})
+                continue
+            incoming.append({"kind": kind, "src": src, "sha1": digest, "bytes": os.path.getsize(src), "fileName": file_name})
             changed.append(kind)
         if not changed:
             report["unchanged"].append(name)

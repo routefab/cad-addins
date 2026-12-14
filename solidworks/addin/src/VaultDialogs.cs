@@ -16,12 +16,12 @@ namespace RouteFab.SolidWorks
     {
         // ---------------- the pictures of the tree ----------------
         static ImageList _icons;
-        /// <summary>Keys: vault, folder, part, asm, drw, none - and each with "-mine" / "-theirs" (the owner's dot).</summary>
+        /// <summary>Keys: vault, folder, part, asm, drw, file, none - and each with "-mine" / "-theirs" (the owner's dot).</summary>
         public static ImageList Icons { get { return _icons ?? (_icons = Build()); } }
         static ImageList Build()
         {
             var list = new ImageList { ImageSize = new Size(16, 16), ColorDepth = ColorDepth.Depth32Bit };
-            foreach (var kind in new[] { "vault", "folder", "part", "asm", "drw", "none" })
+            foreach (var kind in new[] { "vault", "folder", "part", "asm", "drw", "file", "none" })
                 foreach (var mark in new[] { "", "mine", "theirs" })
                     list.Images.Add(kind + (mark == "" ? "" : "-" + mark), Draw(kind, mark));
             return list;
@@ -59,6 +59,14 @@ namespace RouteFab.SolidWorks
                     g.DrawRectangle(edge, 3, 1, 9, 13);
                     g.DrawLine(edge, 5, 5, 10, 5); g.DrawLine(edge, 5, 8, 10, 8); g.DrawLine(edge, 5, 11, 8, 11);
                 }
+                else if (kind == "file")
+                {
+                    // a sheet with a folded corner: a plain file of any kind
+                    var sheet = new[] { new Point(3, 1), new Point(9, 1), new Point(13, 5), new Point(13, 14), new Point(3, 14) };
+                    using (var fill = new SolidBrush(Color.FromArgb(232, 240, 250))) g.FillPolygon(fill, sheet);
+                    g.DrawPolygon(edge, sheet);
+                    g.DrawLine(edge, 9, 1, 9, 5); g.DrawLine(edge, 9, 5, 13, 5);
+                }
                 else if (kind == "part")
                 {
                     using (var fill = new SolidBrush(Color.FromArgb(250, 214, 96))) g.FillRectangle(fill, 2, 3, 12, 10);
@@ -78,7 +86,7 @@ namespace RouteFab.SolidWorks
         }
         public static string IconOf(VaultRow r)
         {
-            return (r.Kind == "assembly" ? "asm" : "part") + (r.Owner == "" ? "" : r.Mine ? "-mine" : "-theirs");
+            return (r.Kind == "assembly" ? "asm" : r.Kind == Vault.PlainKind ? "file" : "part") + (r.Owner == "" ? "" : r.Mine ? "-mine" : "-theirs");
         }
 
         /// <summary>The tree nodes of the projects ("A", "A/B" -> A with B inside); <paramref name="made"/> maps path -> node.</summary>

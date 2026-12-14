@@ -26,6 +26,13 @@ static class VaultPaneCheck
         Application.EnableVisualStyles();
         VaultPane.CheckVaultDir = vaultDir;
         VaultPane.CheckWorkDir = Path.Combine(outDir, "work");
+        // The vault is a fresh copy on every run, so the working folder must be fresh too: what an earlier run into the
+        // same output folder left there (copies, and what the folder remembers of them) belongs to another vault copy.
+        if (Directory.Exists(VaultPane.CheckWorkDir))
+        {
+            foreach (var f in Directory.GetFiles(VaultPane.CheckWorkDir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(VaultPane.CheckWorkDir, true);
+        }
         using (var host = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), ClientSize = new Size(400, 860), FormBorderStyle = FormBorderStyle.None })
         using (var pane = new VaultPane(null, null) { Dock = DockStyle.Fill })
         {

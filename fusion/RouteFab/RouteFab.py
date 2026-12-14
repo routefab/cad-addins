@@ -87,7 +87,7 @@ SETTINGS_PATH = os.path.join(own_folder(os.environ.get("APPDATA", os.path.expand
 # ---- "a newer version is available" check (same rules as the SolidWorks add-in, UpdateCheck.cs) ----
 # Version of the installer this file ships in. MUST match AppVersion in installer/RouteFab-Setup.iss
 # (checked by scripts/addins-version-check.mjs).
-SUITE_VERSION = "1.19.5"
+SUITE_VERSION = "1.19.7"
 UPDATE_STATE_PATH = os.path.join(os.path.dirname(SETTINGS_PATH), "update-check.json")
 RELEASES_PAGE = "https://github.com/routefab/cad-addins/releases/latest"
 # download links taken from the server's answer: only of this repository, under its address now or before it moved
@@ -2466,7 +2466,7 @@ def _send_assembly_steps(s, design, root, progress, use_odoo):
 PALETTE_ID = "RouteFab_VaultPalette"
 ATTR_GROUP = "RouteFab"                 # attributes on the design: which vault item it is, which revision was opened
 OLD_ATTR_GROUP = "LaserCAM"             # the same, written by versions before 1.17: still read
-PDM_FILE_KINDS = ("step", "dxf", "pdf", "cad", "f3d")
+PDM_FILE_KINDS = ("step", "dxf", "pdf", "cad", "f3d", "file")
 
 
 class _NoVault(lcvault.VaultError):
@@ -2750,6 +2750,9 @@ def pdm_open(s, d):
     vault = pdm_vault(s)
     record = _pdm_record(vault, d)
     files = record.get("files") or {}
+    if files.get(lcvault.PLAIN_KIND):
+        # a plain file of any kind is not a model: a copy of it is opened by the program Windows has for it
+        return pdm_open_file(s, dict(d, kind=lcvault.PLAIN_KIND))
     kind = "f3d" if files.get("f3d") else "step" if files.get("step") else ""
     if not kind:
         raise lcvault.VaultError('"%s" has no model in the vault (no STEP file and no Fusion archive)' % record["name"])

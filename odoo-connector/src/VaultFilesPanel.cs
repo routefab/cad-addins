@@ -2,8 +2,10 @@
 // program open. It is a part of the Connector's own window (a tab beside the bills of materials), not a window of its
 // own. A document is looked at here (its flat pattern as a picture, its drawing, its 3D model), opened by
 // its CAD program in the working folder under the vault's rules, taken and given back. Any other file (a calculation,
-// a specification, a text file) is added to the document's place in the vault here, without taking the document, and
-// stands in the same list as the files made from its model; anyone who sees the document may write a note.
+// a specification, a text file) is added here to what is chosen in the tree. With a part or an assembly chosen it
+// goes with that document, without taking it, and stands in the list of its files. With a folder chosen it goes into
+// the folder and is a document of the vault there, under the same rules as any: opened as a copy in the working
+// folder, taken, checked in and given back. Anyone who sees a document may write a note.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -35,6 +37,7 @@ namespace RouteFab.Connector
         readonly Button _folder = new Button { Text = "Show in working folder", AutoSize = true };
         readonly Button _take = new Button { Text = "Take ownership", AutoSize = true };
         readonly Button _release = new Button { Text = "Release ownership", AutoSize = true };
+        readonly Button _checkin = new Button { Text = "Check in", AutoSize = true };
         readonly Button _refresh = new Button { Text = "Refresh", AutoSize = true };
         readonly ListBox _history = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true };
         readonly ListBox _notes = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true };
@@ -42,18 +45,18 @@ namespace RouteFab.Connector
         readonly Button _fileAdd = new Button { Text = "Add file...", AutoSize = true };
         readonly Button _fileRemove = new Button { Text = "Remove file", AutoSize = true };
         readonly Label _fileHint = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(10, 8, 3, 3) };
-        /// <summary>What an added file is called in the list of a document's files.</summary>
+        /// <summary>What a file added to a document is called in the list of the document's files.</summary>
         const string AddedWord = "Added file";
         readonly Button _noteAdd = new Button { Text = "Add note...", AutoSize = true };
         readonly Label _status = new Label { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0) };
 
         static readonly Dictionary<string, string> KindWord = new Dictionary<string, string>
         {
-            { "cad", "CAD model" }, { "f3d", "Fusion archive" }, { "drw", "CAD drawing" }, { "step", "3D model (STEP)" }, { "dxf", "Flat pattern (DXF)" }, { "pdf", "Drawing (PDF)" },
+            { "cad", "CAD model" }, { "f3d", "Fusion archive" }, { "drw", "CAD drawing" }, { "step", "3D model (STEP)" }, { "dxf", "Flat pattern (DXF)" }, { "pdf", "Drawing (PDF)" }, { "file", "File" },
         };
         static readonly Dictionary<string, string> DocWord = new Dictionary<string, string>
         {
-            { "assembly", "Assembly" }, { "sheet", "Sheet metal part" }, { "profile", "Tube / profile" }, { "purchased", "Purchased part" }, { "machined", "Machined part" }, { "other", "Part" },
+            { "assembly", "Assembly" }, { "sheet", "Sheet metal part" }, { "profile", "Tube / profile" }, { "purchased", "Purchased part" }, { "machined", "Machined part" }, { "other", "Part" }, { "file", "File" },
         };
         static readonly Dictionary<string, string> WorkWord = new Dictionary<string, string>
         {
@@ -66,6 +69,8 @@ namespace RouteFab.Connector
         Dictionary<string, VaultRow> _byKey = new Dictionary<string, VaultRow>();
         string _workDir = "";
         VaultRow _row;
+        /// <summary>The folder (project path) chosen in the tree; null when a document, or nothing, is chosen. "" = the folder of documents that are in no project.</summary>
+        string _folderPath;
         static string Me { get { return Environment.UserName; } }
 
         /// <param name="vaultDir">a vault other than the one in the settings (the window check uses a copy); null = the settings</param>
@@ -89,7 +94,7 @@ namespace RouteFab.Connector
             foreach (var c in new[] { new { n = "File", w = 235 }, new { n = "What it is", w = 125 }, new { n = "Revision", w = 60 }, new { n = "In the working folder", w = 150 } })
                 _files.Columns.Add(c.n, c.w);
             _preview.Controls.Add(_picture); _preview.Controls.Add(_noPicture);
-            // under the list of files: adding a file to the place of the chosen document, and taking an added one off
+            // under the list of files: adding a file to what is chosen in the tree, and taking an added file away
             var fileBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, WrapContents = false };
             fileBar.Controls.AddRange(new Control[] { _fileAdd, _fileRemove, _fileHint });
             var filesPanel = new Panel { Dock = DockStyle.Fill };
@@ -97,7 +102,7 @@ namespace RouteFab.Connector
             var mid = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
             mid.Panel1.Controls.Add(filesPanel); mid.Panel2.Controls.Add(_preview);
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(6, 6, 6, 0), WrapContents = false };
-            buttons.Controls.AddRange(new Control[] { _open, _view, _folder, new Label { Width = 14 }, _take, _release, new Label { Width = 14 }, _refresh });
+            buttons.Controls.AddRange(new Control[] { _open, _view, _folder, new Label { Width = 14 }, _take, _release, _checkin, new Label { Width = 14 }, _refresh });
             // notes: the list and "Add note"
             var noteBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, WrapContents = false };
             noteBar.Controls.Add(_noteAdd);
@@ -121,15 +126,16 @@ namespace RouteFab.Connector
             Load += (o, e) => { try { split.SplitterDistance = 320; mid.SplitterDistance = Math.Max(200, mid.Width - 270); } catch { } };
 
             _find.TextChanged += (o, e) => FillTree();
-            _tree.AfterSelect += (o, e) => ShowDocument(RowOf(e.Node));
-            _tree.NodeMouseDoubleClick += (o, e) => { if (RowOf(e.Node) != null && e.Node.Nodes.Count == 0) OpenInCad(); };
+            _tree.AfterSelect += (o, e) => { _folderPath = FolderOf(e.Node); ShowDocument(RowOf(e.Node)); };
+            _tree.NodeMouseDoubleClick += (o, e) => { if (RowOf(e.Node) != null && e.Node.Nodes.Count == 0) Open(); };
             _files.SelectedIndexChanged += (o, e) => { Enable(); ShowPicture(); };
             _files.DoubleClick += (o, e) => ViewFile();
-            _open.Click += (o, e) => OpenInCad();
+            _open.Click += (o, e) => Open();
             _view.Click += (o, e) => ViewFile();
             _folder.Click += (o, e) => ShowInFolder();
             _take.Click += (o, e) => Guarded(() => { Vault.TakeOwnership(_vault, _row.Name, Me, _workDir); Say("\"" + _row.Name + "\" is yours to change."); });
             _release.Click += (o, e) => Guarded(() => { Vault.ReleaseOwnership(_vault, _row.Name, Me, false, _workDir); Say("\"" + _row.Name + "\" is released."); });
+            _checkin.Click += (o, e) => CheckIn();
             _refresh.Click += (o, e) => Reload();
             // "Used in": the right button on a product opens a menu; "Open in the tree" goes to that product in the tree
             var usedMenu = new ContextMenuStrip();
@@ -213,10 +219,18 @@ namespace RouteFab.Connector
             return new TreeNode(text) { Tag = r, ImageKey = icon, SelectedImageKey = icon, ToolTipText = Tip(r) };
         }
         static VaultRow RowOf(TreeNode n) { return n == null ? null : n.Tag as VaultRow; }
+        /// <summary>The project path of a folder node ("" = the folder of documents in no project); null for any other node.</summary>
+        static string FolderOf(TreeNode n)
+        {
+            string tag = n == null ? null : n.Tag as string;
+            return tag != null && tag.StartsWith("p:") ? tag.Substring(2) : null;
+        }
+        static bool Plain(VaultRow r) { return r != null && r.Kind == Vault.PlainKind; }
 
         /// <summary>The tree: projects, in each every document of that project with what it is made of under it - a
         /// document is found in its project whether or not an assembly uses it. Documents without a project are in a
-        /// folder of their own. With a search text - a flat list of the documents whose name or number has it.</summary>
+        /// folder of their own. A file of any kind stands in the folder it was put into, after the parts. With a
+        /// search text - a flat list of the documents whose name or number has it.</summary>
         void FillTree(string select = null)
         {
             if (select == null && _row != null) select = _row.Name;
@@ -238,8 +252,8 @@ namespace RouteFab.Connector
                 var made = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase);
                 VaultUi.FillProjects(_tree.Nodes, _list.Projects, made);
                 TreeNode loose = null;
-                // in a folder: assemblies before parts, then by name
-                foreach (var r in _list.Items.OrderBy(x => x.Kind == "assembly" ? 0 : 1).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
+                // in a folder: assemblies, then parts, then plain files, each by name
+                foreach (var r in _list.Items.OrderBy(x => x.Kind == "assembly" ? 0 : Plain(x) ? 2 : 1).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     TreeNode home;
                     if (r.Project == "" || !made.TryGetValue(r.Project, out home))
@@ -258,6 +272,7 @@ namespace RouteFab.Connector
             _tree.EndUpdate();
             if (chosen == null && _tree.Nodes.Count > 0) chosen = FirstDocument(_tree.Nodes);
             if (chosen != null) { _tree.SelectedNode = chosen; chosen.EnsureVisible(); }
+            _folderPath = FolderOf(chosen);
             ShowDocument(RowOf(chosen));
         }
         static TreeNode FirstDocument(TreeNodeCollection nodes)
@@ -299,6 +314,15 @@ namespace RouteFab.Connector
             if (r == null)
             {
                 _title.Text = ""; _facts.Text = _vault == null ? "" : "Choose a document in the tree."; _descr.Text = "";
+                if (_vault != null && _folderPath != null)
+                {
+                    // a folder: what it is and how much is in it
+                    string path = _folderPath;
+                    int inside = _list.Items.Count(x => path == "" ? !_list.Projects.Contains(x.Project, StringComparer.OrdinalIgnoreCase) : string.Equals(x.Project, path, StringComparison.OrdinalIgnoreCase));
+                    _title.Text = path == "" ? VaultUi.NoProject : Vault.LeafProject(path);
+                    _facts.Text = (path == "" ? "Documents that are in no project" : "Project " + path) + "\n" + inside + (inside == 1 ? " document" : " documents") + " in this folder";
+                    _descr.Text = path == "" ? "" : Vault.ProjectDescription(_vault, path);
+                }
                 Enable(); ShowPicture();
                 return;
             }
@@ -320,7 +344,7 @@ namespace RouteFab.Connector
             // the flat pattern is what a person most often wants to see: it is chosen first
             int first = r.Files.IndexOf("dxf") >= 0 ? r.Files.IndexOf("dxf") : r.Files.IndexOf("cad") >= 0 ? r.Files.IndexOf("cad") : r.Files.Count > 0 ? 0 : -1;
             if (first >= 0) _files.Items[first].Selected = true;
-            // the files added to the document's place stand in the same list, after the files made from its model
+            // the files added to the document stand in the same list, after the files made from its model
             foreach (var a in Vault.Attachments(record))
                 _files.Items.Add(new ListViewItem(new[] { a.Name, AddedWord, "", "" })
                     { Tag = a, ToolTipText = "Added by " + a.By + " on " + When(a.At) + ",  " + SizeText(a.Bytes) + (a.Note == "" ? "" : "\n" + a.Note) });
@@ -370,9 +394,34 @@ namespace RouteFab.Connector
         static string When(string iso) { return iso != null && iso.Length >= 16 ? iso.Substring(0, 10) + " " + iso.Substring(11, 5) : (iso ?? ""); }
         /// <summary>The kind of the chosen file of the document ("" = none chosen, or an added file is chosen).</summary>
         string SelectedKind { get { return _files.SelectedItems.Count > 0 ? (_files.SelectedItems[0].Tag as string ?? "") : ""; } }
-        /// <summary>The chosen added file, or null.</summary>
+        /// <summary>The chosen file that was added to the document, or null.</summary>
         VaultAttachment SelectedAdded { get { return _files.SelectedItems.Count > 0 ? _files.SelectedItems[0].Tag as VaultAttachment : null; } }
         string AddedPath(VaultAttachment a) { return _row == null || a == null ? "" : Vault.AttachmentPath(_vault, Vault.ReadItem(_vault, _row.Name), a.Name); }
+        /// <summary>How the chosen file is looked at: a plain file by what its name says it is (a flat pattern, a 3D
+        /// model), any other plain file as a file the program of Windows opens.</summary>
+        string LookKind
+        {
+            get
+            {
+                string kind = SelectedKind;
+                if (kind != Vault.PlainKind || _row == null) return kind;
+                string ext = Path.GetExtension(_row.Name).ToLowerInvariant();
+                return ext == ".dxf" ? "dxf" : ext == ".step" || ext == ".stp" ? "step" : Vault.PlainKind;
+            }
+        }
+        /// <summary>Where "Add file..." puts a file: "d:&lt;name&gt;" - with the chosen part or assembly, in the list of
+        /// its files; "p:&lt;project path&gt;" - into the chosen folder (with a plain file chosen: into the folder it is
+        /// in); null = nowhere (nothing is chosen, or this person may not write there).</summary>
+        public string AddsTo
+        {
+            get
+            {
+                if (_vault == null) return null;
+                if (_row != null && !Plain(_row)) return _row.Access == "write" ? "d:" + _row.Name : null;
+                string path = _row != null ? _row.Project : _folderPath;
+                return path != null && Vault.AccessOf(_vault, Me, path).CanWrite ? "p:" + path : null;
+            }
+        }
         string VaultPath(string kind)
         {
             if (_row == null || kind == "") return "";
@@ -383,44 +432,69 @@ namespace RouteFab.Connector
 
         void Enable()
         {
-            bool doc = _row != null;
-            string kind = SelectedKind;
-            _open.Enabled = doc && CadKind != "";
-            bool added = SelectedAdded != null;
-            _view.Enabled = doc && (added || kind == "dxf" || kind == "pdf" || (kind == "step" && StepViewer.Installed));
-            _view.Text = added ? "Open the file" : kind == "step" ? "View 3D model" : kind == "pdf" ? "Open the PDF" : kind == "dxf" ? "View flat pattern" : "View file";
+            bool doc = _row != null, plain = Plain(_row), added = SelectedAdded != null;
+            string kind = SelectedKind, look = LookKind;
+            _open.Text = plain ? "Open file" : "Open in CAD";
+            _open.Enabled = doc && (plain || CadKind != "");
+            _view.Enabled = doc && (added || look == "dxf" || look == "pdf" || look == Vault.PlainKind || (look == "step" && StepViewer.Installed));
+            _view.Text = added ? "Open the file" : look == "step" ? "View 3D model" : look == "pdf" ? "Open the PDF" : look == "dxf" ? "View flat pattern" : look == Vault.PlainKind ? "View a copy" : "View file";
             _folder.Enabled = doc && !added && WorkCopy(kind == "" ? CadKind : kind) != "";
             _take.Enabled = doc && _row.Owner == "" && _row.Access == "write";
             _release.Enabled = doc && _row.Mine;
-            // a file is added to the document's place by anyone who may write in its project: the document is not
-            // taken for it; anyone who sees the document opens the added files and writes a note
-            bool write = doc && _row.Access == "write";
-            _fileAdd.Enabled = write;
-            _fileRemove.Enabled = write && added;
-            _fileHint.Text = !doc ? "Choose a document: a file is added to its place in the vault." : !write ? "You may only look at this document." : "Any file: it stays with this document in the vault.";
+            // a part or an assembly is checked in from its CAD program; a file of a folder here, by its owner
+            _checkin.Enabled = plain && _row.Mine;
+            // A file goes with the chosen part or assembly - anyone who may write in its project adds and removes such
+            // files, the document is not taken for it - or, with a folder chosen, into the folder. A file of a folder is
+            // a document: it is taken out of the vault as every document is, by an administrator.
+            string to = AddsTo;
+            _fileAdd.Enabled = to != null;
+            _fileRemove.Enabled = added ? _row.Access == "write" : plain && _list.Admin && (_row.Owner == "" || _row.Mine);
+            _fileHint.Text = _vault == null ? "" : to == null ? (_row == null && _folderPath == null ? "Choose a document or a folder: a file is added to it." : "You may only look here.")
+                : to.StartsWith("d:") ? "Goes with: " + to.Substring(2) : "Goes into the folder: " + (to == "p:" ? "the vault, outside every project" : to.Substring(2));
             _noteAdd.Enabled = doc;
         }
 
-        // ---------------- added files and notes ----------------
-        /// <summary>Adds files of any kind to the place of the chosen document. The document is not taken for it.</summary>
+        // ---------------- files of any kind, and notes ----------------
+        /// <summary>Adds files of any kind to what is chosen in the tree. With a part or an assembly chosen they go
+        /// with that document (a file of a name that is added already takes its place). With a folder chosen each
+        /// becomes a document of the vault in that folder; there a file of a name that is in the vault already is
+        /// replaced by its owner only, as its next revision.</summary>
         void AddFiles()
         {
-            if (_row == null || _row.Access != "write") return;
-            using (var pick = new OpenFileDialog { Title = "Add files to " + _row.Name, Multiselect = true, CheckFileExists = true })
+            string to = AddsTo;
+            if (to == null) return;
+            bool withDocument = to.StartsWith("d:");
+            string where = to.Substring(2);
+            using (var pick = new OpenFileDialog { Title = "Add files to " + (where == "" ? "the vault" : where), Multiselect = true, CheckFileExists = true })
             {
                 if (pick.ShowDialog(this) != DialogResult.OK || pick.FileNames.Length == 0) return;
-                var have = new HashSet<string>(_files.Items.Cast<ListViewItem>().Select(i => i.Tag as VaultAttachment).Where(a => a != null).Select(a => a.Name), StringComparer.OrdinalIgnoreCase);
-                var again = pick.FileNames.Select(Path.GetFileName).Where(have.Contains).ToList();
-                if (again.Count > 0 && MessageBox.Show(this, "Already added - the new file takes its place:\n\n   " + string.Join("\n   ", again), Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-                var files = pick.FileNames;
-                Guarded(() =>
+                if (withDocument)
                 {
-                    foreach (var f in files) Vault.AddAttachment(_vault, Me, _row.Name, f);
-                    Say(files.Length == 1 ? "Added " + Path.GetFileName(files[0]) + "." : "Added " + files.Length + " files.");
-                });
+                    var have = new HashSet<string>(_files.Items.Cast<ListViewItem>().Select(i => i.Tag as VaultAttachment).Where(a => a != null).Select(a => a.Name), StringComparer.OrdinalIgnoreCase);
+                    var again = pick.FileNames.Select(Path.GetFileName).Where(have.Contains).ToList();
+                    if (again.Count > 0 && MessageBox.Show(this, "Already added - the new file takes its place:\n\n   " + string.Join("\n   ", again), Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                }
+                var said = new List<string>(); var refused = new List<string>();
+                string last = null;
+                foreach (var f in pick.FileNames)
+                {
+                    try
+                    {
+                        string done = "added";
+                        if (withDocument) Vault.AddAttachment(_vault, Me, where, f); else done = Vault.AddFile(_vault, Me, where, f);
+                        last = Path.GetFileName(f);
+                        said.Add(last + (done == "added" ? "" : done == "updated" ? " (new revision)" : " (the same file is there already)"));
+                    }
+                    catch (VaultException ex) { refused.Add(ex.Message); }
+                    catch (Exception ex) { refused.Add(Path.GetFileName(f) + ": " + ex.Message); }
+                }
+                if (refused.Count > 0) MessageBox.Show(this, string.Join("\n\n", refused), Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                // with a document the document stays chosen; in a folder the new file is chosen
+                Reload(withDocument ? where : last);
+                if (said.Count > 0) Say("Added " + (withDocument ? "to " + where : "into the folder") + ": " + string.Join(", ", said));
             }
         }
-        /// <summary>An added file is opened from a copy: the vault's own file is never handed to another program.</summary>
+        /// <summary>A file added to a document is opened from a copy: the vault's own file is never handed to another program.</summary>
         void OpenAdded()
         {
             var added = SelectedAdded;
@@ -439,13 +513,49 @@ namespace RouteFab.Connector
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, Caption, MessageBoxButtons.OK, MessageBoxIcon.Information); }
         }
+        /// <summary>Takes the chosen file away. A file added to a document is deleted from the vault by anyone who may
+        /// write there. A file of a folder is a document: an administrator takes it out, and nothing is destroyed -
+        /// its folder, with every revision, goes to the vault's "deleted" folder.</summary>
         void RemoveFile()
         {
             var added = SelectedAdded;
-            if (_row == null || added == null || _row.Access != "write") return;
-            string file = added.Name;
-            if (MessageBox.Show(this, "Remove \"" + file + "\" from \"" + _row.Name + "\"?\n\nThe file is deleted from the vault.", Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            Guarded(() => { Vault.RemoveAttachment(_vault, Me, _row.Name, file); Say("Removed " + file + "."); });
+            if (_row != null && added != null)
+            {
+                // a file added to a document: taken away by anyone who may write there
+                if (_row.Access != "write") return;
+                string file = added.Name, doc = _row.Name;
+                if (MessageBox.Show(this, "Remove \"" + file + "\" from \"" + doc + "\"?\n\nThe file is deleted from the vault.", Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                Guarded(() => { Vault.RemoveAttachment(_vault, Me, doc, file); Say("Removed " + file + "."); });
+                return;
+            }
+            if (!Plain(_row) || !_list.Admin) return;
+            string name = _row.Name;
+            if (MessageBox.Show(this, "Take \"" + name + "\" out of the vault?\n\nIts revisions are kept in the vault's \"deleted\" folder.", Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            Guarded(() => { Vault.DeleteItem(_vault, Me, name); Say("\"" + name + "\" is taken out of the vault."); });
+        }
+        /// <summary>Checks in the owner's changed working copy of a plain file as its next revision and gives the file back.</summary>
+        void CheckIn()
+        {
+            if (!Plain(_row) || !_row.Mine) return;
+            string name = _row.Name;
+            string state;
+            Vault.WorkState(_vault, name, _workDir).TryGetValue(Vault.PlainKind, out state);
+            if (state == "busy") { MessageBox.Show(this, "\"" + name + "\" is open in another program. Save and close it first.", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (state != "modified")
+            {
+                // nothing to put in: said, and the file may be given back as it is
+                if (MessageBox.Show(this, "The copy of \"" + name + "\" in the working folder is not changed"
+                    + (state == "none" || state == null ? " (there is no copy there: \"Open file\" makes one)" : "") + ".\n\nRelease the ownership without a new revision?", Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                Guarded(() => { Vault.ReleaseOwnership(_vault, name, Me, false, _workDir); Say("\"" + name + "\" is released; no new revision."); });
+                return;
+            }
+            string note = VaultUi.Ask(this, "Check in", "What was changed in " + name + ":", "", true);
+            if (note == null) return;
+            Guarded(() =>
+            {
+                var done = Vault.CheckinWork(_vault, name, _workDir, Me, note.Trim());
+                Say(done.Value.Count == 0 ? "\"" + name + "\" was not changed; it is released." : "\"" + name + "\" is checked in as " + Vault.LabelAt(Vault.ReadItem(_vault, name), done.Key) + " and released.");
+            });
         }
         void AddNote()
         {
@@ -473,22 +583,22 @@ namespace RouteFab.Connector
             var old = _picture.Image;
             _picture.Image = null;
             if (old != null) old.Dispose();
-            string kind = SelectedKind, why = _row == null ? "" : "No picture for this file.";
-            if (_row != null && kind == "step" && StepViewer.Installed && StepViewer.Embedded && VaultPath("step") != "")
+            string kind = SelectedKind, look = LookKind, why = _row == null ? "" : "No picture for this file.";
+            if (_row != null && look == "step" && StepViewer.Installed && StepViewer.Embedded && VaultPath(kind) != "")
             {
                 if (_model == null) { _model = new StepViewBox { Dock = DockStyle.Fill }; _preview.Controls.Add(_model); }
                 _picture.Visible = false; _noPicture.Visible = false;
                 _model.Visible = true;
                 _model.BringToFront();
-                _model.ShowModel(VaultPath("step"), _row.Name);
+                _model.ShowModel(VaultPath(kind), _row.Name);
                 return;
             }
             if (_model != null) _model.Visible = false;
             try
             {
-                if (_row != null && kind == "dxf" && VaultPath("dxf") != "")
+                if (_row != null && look == "dxf" && VaultPath(kind) != "")
                 {
-                    var d = DxfPreview.Read(VaultPath("dxf"));
+                    var d = DxfPreview.Read(VaultPath(kind));
                     if (!d.Empty) _picture.Image = DxfPreview.Render(d, Math.Max(60, _picture.Width), Math.Max(60, _picture.Height), Color.White, Color.FromArgb(30, 60, 110));
                     else why = "The flat pattern has nothing this window can draw.";
                 }
@@ -508,11 +618,12 @@ namespace RouteFab.Connector
 
         /// <summary>The chosen file, looked at large without the CAD program: a flat pattern and a 3D model in a window
         /// of the Connector (the model in the browser where Windows has no web view), a PDF by the program Windows
-        /// opens PDF files with. The vault's own file is never handed to another program: a PDF is opened from a copy.</summary>
+        /// opens PDF files with, any other plain file by the program Windows opens it with. The vault's own file is never
+        /// handed to another program: such a file is opened from a read-only copy outside the working folder.</summary>
         void ViewFile()
         {
             if (SelectedAdded != null) { OpenAdded(); return; }
-            string kind = SelectedKind, path = VaultPath(kind);
+            string kind = LookKind, path = VaultPath(SelectedKind);
             if (_row == null || path == "") return;
             try
             {
@@ -522,7 +633,7 @@ namespace RouteFab.Connector
                     if (StepViewer.Embedded) using (var f = new StepViewForm(path, _row.Name)) f.ShowDialog(this);
                     else StepViewer.Open(path, _row.Name);
                 }
-                else if (kind == "pdf")
+                else if (kind == "pdf" || kind == Vault.PlainKind)
                 {
                     string dir = Path.Combine(Path.GetTempPath(), "RouteFab-view");
                     Directory.CreateDirectory(dir);
@@ -541,6 +652,29 @@ namespace RouteFab.Connector
             string path = WorkCopy(SelectedKind == "" ? CadKind : SelectedKind);
             if (path == "") return;
             try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch { }
+        }
+
+        // ---------------- opening ----------------
+        void Open() { if (Plain(_row)) OpenPlain(); else OpenInCad(); }
+
+        /// <summary>Copies a plain file into the working folder under the vault's rules (read-only until it is yours)
+        /// and hands it to the program Windows opens it with.</summary>
+        void OpenPlain()
+        {
+            var row = _row;
+            try
+            {
+                Directory.CreateDirectory(_workDir);
+                var copy = Vault.Checkout(_vault, row.Name, _workDir, Me, new[] { Vault.PlainKind }).FirstOrDefault();
+                if (copy == null || !File.Exists(copy.Path)) throw new VaultException("\"" + row.Name + "\" has no file in the vault.");
+                try { Process.Start(copy.Path); }
+                catch (System.ComponentModel.Win32Exception) { Process.Start("explorer.exe", "/select,\"" + copy.Path + "\""); }   // Windows has no program for it: shown in its folder
+                string said = "Opened " + Path.GetFileName(copy.Path) + (row.Mine ? "" : "  (read-only: take ownership to change it)") + (copy.State == "kept" ? "  - the copy in the working folder was changed there and is kept" : "");
+                Reload(row.Name);
+                Say(said);
+            }
+            catch (VaultException ex) { MessageBox.Show(this, ex.Message, Caption, MessageBoxButtons.OK, MessageBoxIcon.Information); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         // ---------------- opening by the CAD program ----------------

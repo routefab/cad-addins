@@ -1,14 +1,29 @@
-// Files added to a vault document: a calculation, a specification, a project PDF, a letter, a text file - any file
-// that belongs with the part or assembly but is not made from its model. They lie in the document's own folder in the
-// vault (items/<document>/attachments/<file name>) and are listed in its record:
+// Files of any kind in the vault: a calculation, a specification, a supplier's PDF, a text file - any file that is
+// not made from a model. There are two places for such a file, and the person chooses by what is picked in the tree.
 //
-//   item.json    "attachments": [ { "name", "bytes", "sha1", "by", "at", "note" } ]
+// 1. WITH A DOCUMENT (a part or an assembly is picked). The file lies in the document's own folder in the vault
+//    (items/<document>/attachments/<file name>) and is listed in its record:
 //
-// An added file belongs to the document's place in the vault, not to its model: adding or removing one leaves the
-// revision and the owner as they are and writes a note (who, when, what). The document is not taken for it - anyone
-// who may write in the document's project adds and removes files, also while another person owns the document. A
-// file added under a name that is already there takes its place. The tools that do not know about added files keep
-// the list untouched when they write the record.
+//      item.json    "attachments": [ { "name", "bytes", "sha1", "by", "at", "note" } ]
+//
+//    It belongs to the document's place in the vault, not to its model: adding or removing one leaves the revision
+//    and the owner as they are and writes a note (who, when, what). The document is not taken for it - anyone who may
+//    write in the document's project adds and removes files, also while another person owns the document. A file
+//    added under a name that is already there takes its place. The tools that do not know about added files keep the
+//    list untouched when they write the record.
+//
+// 2. IN A FOLDER (a project is picked). The file is a document of the vault there, like a part or an assembly - with
+//    an owner, revisions, a working copy, a history and notes - only it has no model and nothing under it:
+//
+//      item.json    "item": { "name": "<file name>", "kind": "file" }
+//                   "files": { "file": { "name": "<file name>", "rev", "sha1", "bytes" } }
+//
+//    The rules are the rules of every document: whoever may write in the project puts a new file there; a file that
+//    is in the vault is changed by its owner only ("take ownership", then check in the working copy or put a newer
+//    file in its place) and each change is the next revision; an administrator takes it out of the vault.
+//    Such a file is in the vault under its whole name, extension and all: "plan.pdf" is another document than the
+//    part "plan" (the key of a part drops the extensions of CAD files). So that the working folder holds one file of
+//    a name, it cannot take the name of a file some document already has, and the other way round.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -24,6 +39,7 @@ namespace RouteFab.SolidWorks
 
     public static partial class Vault
     {
+        // ---------------- files added to a document ----------------
         const string AttachFolder = "attachments";
         /// <summary>The largest file taken as an attachment.</summary>
         public const long MaxAttachmentBytes = 500L * 1024 * 1024;
@@ -114,6 +130,63 @@ namespace RouteFab.SolidWorks
                 next["notes"] = notes.ToArray();
                 WriteRecord(vault, next, at);
                 return 0;
+            });
+        }
+
+        // ---------------- files put into a folder ----------------
+        /// <summary>The document that has a file of that very name among its own files (the drawing PDF of a part, its
+        /// STEP model...), or "".</summary>
+        static string HolderOfFile(VaultRef vault, string fileName)
+        {
+            var record = ReadKey(vault, KeyOf(fileName));
+            object files;
+            if (record == null || !record.TryGetValue("files", out files) || D(files) == null) return "";
+            return D(files).Values.Any(f => string.Equals(S(D(f), "name"), fileName, StringComparison.OrdinalIgnoreCase)) ? S(record, "name") : "";
+        }
+
+        /// <summary>Puts a file of any kind into a project of the vault ("" = outside every project). A new file
+        /// needs the right to write in that project. A file of that name that is in the vault already is replaced by
+        /// its owner only, as its next revision, and stays in the project it is in.</summary>
+        /// <returns>added | updated | unchanged (the very same file is there already)</returns>
+        public static string AddFile(VaultRef vault, string by, string project, string sourcePath, string note = "", string at = null)
+        {
+            if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath)) throw new VaultException("the file is not there: " + sourcePath);
+            string fileName = Path.GetFileName(sourcePath);
+            if (fileName.StartsWith(".") || DirOf(fileName) != fileName) throw new VaultException("\"" + fileName + "\" cannot be a file name in the vault");
+            at = at ?? NowIso();
+            return Locked(vault, by, () =>
+            {
+                string key = PlainKey(fileName);
+                var old = ReadKey(vault, key);
+                string name = fileName;
+                if (old != null)
+                {
+                    if (S(D(old["item"]), "kind") != PlainKind) throw new VaultException("\"" + S(old, "name") + "\" is a document of the vault already; a file cannot take its name");
+                    if (OwnerDict(old) == null)
+                        throw new VaultException("\"" + S(old, "name") + "\" is in the vault already" + (S(old, "project") == "" ? "" : ", in the project \"" + S(old, "project") + "\"")
+                            + "; take ownership of it to put a newer file in its place");
+                    if (S(OwnerDict(old), "user") != by) throw OwnedBy(old);
+                    name = S(old, "name");
+                }
+                else
+                {
+                    if (vault.Items.Values.Any(v => string.Equals(S(D(v), "dir"), DirOf(fileName), StringComparison.OrdinalIgnoreCase)))
+                        throw new VaultException("\"" + fileName + "\" is a document of the vault already; a file cannot take its name");
+                    string holder = HolderOfFile(vault, fileName);
+                    if (holder != "") throw new VaultException("\"" + fileName + "\" is in the vault already, as a file of \"" + holder + "\"");
+                    var access = AccessOf(vault, by, ExistingProject(vault, project));
+                    if (!access.CanWrite) throw new VaultException(by + " may not put files into " + Where(ExistingProject(vault, project)) + ": " + access.Why);
+                }
+                var entry = new VaultEntry
+                {
+                    Name = name, Project = project,
+                    Item = old != null ? D(old["item"]) : new Dictionary<string, object> { { "name", name }, { "kind", PlainKind } },
+                    Files = new Dictionary<string, string> { { PlainKind, sourcePath } },
+                };
+                var report = CheckinLocked(vault, new[] { entry }, by ?? "", at, (note ?? "").Trim());
+                if (report.Denied.Count > 0) throw new VaultException(by + " may not write to \"" + name + "\"");
+                if (report.Missing.Count > 0) throw new VaultException("\"" + name + "\" was not put into the vault: " + string.Join("; ", report.Missing));
+                return report.Added.Count > 0 ? "added" : report.Updated.Count > 0 ? "updated" : "unchanged";
             });
         }
     }

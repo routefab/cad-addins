@@ -592,7 +592,7 @@ namespace RouteFab.SolidWorks
                 return;
             }
             var r = Selected();
-            _open.Enabled = r != null && (r.CadFile != "" || r.Files.Contains("step"));
+            _open.Enabled = r != null && (r.CadFile != "" || r.Files.Contains("step") || r.Kind == Vault.PlainKind);
             _take.Visible = r != null && r.Owner == "" && r.Access == "write";
             _release.Visible = r != null && r.Mine;
             _checkin.Visible = r != null && r.Mine;
@@ -987,6 +987,18 @@ namespace RouteFab.SolidWorks
             var s = Settings.Load();
             var vault = OpenVault(s);
             string work = WorkDir(s);
+            if (r.Kind == Vault.PlainKind)
+            {
+                // a plain file of any kind: a copy in the working folder (read-only until it is yours), opened by the
+                // program Windows has for it
+                if (take && !r.Mine) Vault.TakeOwnership(vault, r.Name, User, work);
+                var copy = Vault.Checkout(vault, r.Name, work, User, new[] { Vault.PlainKind }).FirstOrDefault();
+                if (copy == null) throw new VaultException("\"" + r.Name + "\" has no file in the vault.");
+                try { System.Diagnostics.Process.Start(copy.Path); }
+                catch (System.ComponentModel.Win32Exception) { return r.Name + " is copied to " + copy.Path + "; Windows has no program that opens it."; }
+                Log.Write("vault window: the file " + r.Name + " opened from " + copy.Path + (take || r.Mine ? " (owned)" : " (read-only)"));
+                return "Opened " + r.Name + (take || r.Mine ? ": yours to change; check it in when it is saved." : " (read-only: take ownership to change it).");
+            }
             if (r.CadFile == "")
             {
                 if (!r.Files.Contains("step")) throw new VaultException("\"" + r.Name + "\" has no file in the vault that SolidWorks opens.");
